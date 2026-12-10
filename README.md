@@ -8,6 +8,7 @@ This documentation is generated from the current Rust source tree and CSS files 
 |---|---|---|
 | `src/altdock.rs` | [ src_altdock.md ](./docs/src_altdock.md) | Rust module documentation. |
 | `src/ctrl.rs` | [ src_ctrl.md ](./docs/src_ctrl.md) | Rust module documentation. |
+| `src/lockscreen.rs` | — | Animated multi-monitor lockscreen, triggered with `SIGWINCH`. |
 | `src/main.rs` | [ src_main.md ](./docs/src_main.md) | Rust module documentation. |
 | `src/notifications.rs` | [ src_notifications.md ](./docs/src_notifications.md) | Rust module documentation. |
 | `src/osd.rs` | [ src_osd.md ](./docs/src_osd.md) | Rust module documentation. |
@@ -29,6 +30,7 @@ src/
 ├── ctrl.rs              # Control center
 ├── osd.rs               # Volume/brightness OSD
 ├── notifications.rs     # Notification service
+├── lockscreen.rs        # Animated multi-monitor lockscreen
 ├── ssd.rs               # Side decorations / Niri geometry
 ├── altdock.rs           # Dock and tray
 └── widgets/             # Independent desktop widgets

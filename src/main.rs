@@ -14,6 +14,7 @@ use niri_ipc::{socket::Socket, Action, PositionChange, Request, Response, Worksp
 use std::cell::RefCell;
 
 mod notifications;
+mod lockscreen;
 mod osd;
 mod widgets;
 mod ctrl;
@@ -22,10 +23,10 @@ mod desktopstat;
 use self_update::cargo_crate_version;
 
 use widgets::{
-    system::spawn_sys_widget, 
+    system::spawn_sys_widget,
     calendar::spawn_calendar_widget,
-    battery::spawn_bat_widget, 
-    stick::spawn_stick_widget, 
+    battery::spawn_bat_widget,
+    stick::spawn_stick_widget,
     appd::spawn_appd_widget,
     git::spawn_git_widget,
     kill
@@ -230,7 +231,7 @@ fn animate_float_window(
     to_x:    f64, to_y:    f64,
     on_done: impl Fn() + 'static,
 ) {
-    
+
     const STEPS: u32 = 18;
     const TICK_MS: u64 = 16;
     let mut step = 0u32;
@@ -349,6 +350,19 @@ fn spawn_battery_watcher(interval: Duration) -> std::sync::mpsc::Receiver<Option
     rx
 }
 
+fn spawn_lockscreen_process() {
+    let exe = match env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            eprintln!("lock: cannot resolve executable: {}", err);
+            return;
+        }
+    };
+    if let Err(err) = Command::new(exe).env("CAPSULE_LOCK", "1").spawn() {
+        eprintln!("lock: failed to start lockscreen: {}", err);
+    }
+}
+
 fn coping_with(app: &Application) {
     let rx = notifications::spawn_messaging_daemon();
 
@@ -394,7 +408,7 @@ fn coping_with(app: &Application) {
     time_capsule.set_width_request(300);
 
     let timendate = GtkBox::new(Orientation::Horizontal, 5);
-    let time      = Label::new(Some(""));
+    let time = Label::new(Some(""));
     time.set_justify(gtk4::Justification::Center);
     let ampm = Label::new(Some("cynageOS"));
     ampm.set_css_classes(&["ampm"]);
@@ -409,7 +423,7 @@ fn coping_with(app: &Application) {
         // .halign(gtk4::Align::End)
         .build();
 
-    
+
     let time_win = time_capsule.clone();
     let time_actual_window = time_window.clone();
 
@@ -503,7 +517,7 @@ fn coping_with(app: &Application) {
     network.set_css_classes(&["netBtn"]);
     network.set_has_tooltip(true);
     network.set_tooltip_text(Some("Connecting..."));
-    
+
     let net_hub = NetworkHub::new(Duration::from_secs(5));
     let initial_net_state = net_hub.get();
 
@@ -580,9 +594,9 @@ fn coping_with(app: &Application) {
             if *flag.borrow() { return; }
             *flag.borrow_mut() = true;
             ctrl_win_clone.set_visible(true);
-        }); 
+        });
     }
- 
+
     if has_battery {
         let flag  = overlay_open.clone();
         let ctrl_win_clone = ctrl_win.clone();
@@ -1068,7 +1082,7 @@ fn coping_with(app: &Application) {
         btn.set_has_tooltip(false);
 
         let hover_ctl = EventControllerMotion::new();
-        let btn_enter = btn.clone(); 
+        let btn_enter = btn.clone();
         let text_for_tip = text_owned.clone();
         hover_ctl.connect_enter(move |_, _, _| {
             btn_enter.set_has_tooltip(true);
@@ -1173,7 +1187,7 @@ fn coping_with(app: &Application) {
         let btn = Button::new();
         btn.set_child(Some(&img));
         btn.set_css_classes(&["clippyFileBtn"]);
-        btn.set_has_tooltip(false); 
+        btn.set_has_tooltip(false);
 
         let hover_ctl = EventControllerMotion::new();
         let btn_enter = btn.clone();
@@ -1230,7 +1244,7 @@ fn coping_with(app: &Application) {
             let paintable = theme.lookup_icon(
                 &icon_name_drag,
                 &["application-x-executable"],
-                48, 
+                48,
                 1,
                 gtk4::TextDirection::None,
                 gtk4::IconLookupFlags::empty(),
@@ -1390,7 +1404,7 @@ fn coping_with(app: &Application) {
     }
 
     let c_tna = GtkBox::new(Orientation::Horizontal, 5);
-    
+
     c_tna.append(&clippy);
     c_tna.append(&time_and_actions);
 
@@ -1602,6 +1616,11 @@ fn coping_with(app: &Application) {
     show.set_margin_start(10);
     show.set_margin_end(5);
 
+    glib::unix_signal_add_local(libc::SIGWINCH, || {
+        spawn_lockscreen_process();
+        glib::ControlFlow::Continue
+    });
+
     glib::unix_signal_add_local(libc::SIGUSR1, move || {
         let hiding = hide_bus_clone.get();
 
@@ -1797,7 +1816,7 @@ fn run_update() -> i32 {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    
+
     if args.len() > 1 && (args[1] == "--version" || args[1] == "-V") {
         println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
         exit(1);
@@ -1810,7 +1829,12 @@ fn main() {
         println!("  -V, --version        print version");
         println!("  -U, --update         self-update");
         println!("  -D, --desktop        desktop mode");
+        println!("  SIGWINCH             lock the screen");
         exit(0);
+    }
+
+    if env::var_os("CAPSULE_LOCK").is_some() {
+        exit(lockscreen::run());
     }
 
     let app = Application::new(Some("ekah.scu.cynideshell"), Default::default());
