@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "capsule"
-version = "1.6.33"
+version = "1.7.10"
 dependencies = [
  "async-channel",
  "chrono",
