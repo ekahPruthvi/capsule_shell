@@ -312,7 +312,7 @@ The module references these CSS classes directly from Rust:
 - `netListRow` — styling hook assigned by this module.
 - `netListRowBtn` — styling hook assigned by this module.
 - `netListSSID` — styling hook assigned by this module.
-- `netListScroll` — styling hook assigned by this module.
+- `noscroller` — styling hook assigned by this module.
 - `netListSignal` — styling hook assigned by this module.
 - `netPanelActions` — styling hook assigned by this module.
 - `netPanelBtn` — styling hook assigned by this module.

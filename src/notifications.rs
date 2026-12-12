@@ -1,17 +1,20 @@
-use zbus::connection::Builder;
-use tokio::sync::mpsc;
-use gtk4::{ApplicationWindow, Box as GtkBox, Button, Image, Label, Revealer, ScrolledWindow, glib, prelude::*};
 use gtk4::glib::clone;
-use tokio::sync::mpsc::UnboundedReceiver;
-use std::cell::{RefCell, Cell};
-use std::rc::Rc;
-use std::collections::VecDeque;
-use rodio::{Decoder, OutputStream, Sink};
-use std::fs::File;
-use std::thread;
-use std::io::{self, BufRead, BufReader};
-use std::time::Duration;
+use gtk4::{
+    ApplicationWindow, Box as GtkBox, Button, Image, Label, Revealer, ScrolledWindow, glib,
+    prelude::*,
+};
 use gtk4_layer_shell::LayerShell;
+use rodio::{Decoder, OutputStream, Sink};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+use std::rc::Rc;
+use std::thread;
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tokio::sync::mpsc::UnboundedReceiver;
+use zbus::connection::Builder;
 
 #[derive(Debug, Clone)]
 pub struct Notification {
@@ -21,7 +24,7 @@ pub struct Notification {
     pub body: String,
     pub icon: String,
     pub _timestamp: std::time::Instant,
-    pub _actions: Vec<String>
+    pub _actions: Vec<String>,
 }
 
 struct LastNotiGroup {
@@ -78,7 +81,7 @@ impl NotificationServer {
     }
 
     async fn get_capabilities(&self) -> Vec<String> {
-        return vec!["body".into(), "persistence".into()]
+        return vec!["body".into(), "persistence".into()];
     }
 
     async fn get_server_information(&self) -> (&str, &str, &str, &str) {
@@ -97,7 +100,12 @@ fn clean_body(raw: &str) -> String {
     for c in s.chars() {
         if in_tag {
             if c == '>' {
-                let t = tag.trim().trim_start_matches('/').trim_end_matches('/').trim().to_lowercase();
+                let t = tag
+                    .trim()
+                    .trim_start_matches('/')
+                    .trim_end_matches('/')
+                    .trim()
+                    .to_lowercase();
                 let name = t.split_whitespace().next().unwrap_or("");
                 if matches!(name, "br" | "p" | "div" | "li" | "tr") {
                     out.push('\n');
@@ -149,7 +157,7 @@ fn clean_body(raw: &str) -> String {
 }
 
 const SCROLLER_MAX_HEIGHT: i32 = 520;
-const SCROLLER_MIN_HEIGHT: i32 = 30;
+const SCROLLER_MIN_HEIGHT: i32 = 50;
 const LINE_HEIGHT_PX: i32 = 22;
 const WRAP_CHARS: usize = 45;
 
@@ -266,10 +274,7 @@ fn play_notification_sound() {
     }
 }
 
-fn clear_all_notifications(
-    noti_all: &GtkBox,
-    last_group: &Rc<RefCell<Option<LastNotiGroup>>>,
-) {
+fn clear_all_notifications(noti_all: &GtkBox, last_group: &Rc<RefCell<Option<LastNotiGroup>>>) {
     *last_group.borrow_mut() = None;
     noti_all.add_css_class("vanish");
     let noti_all = noti_all.clone();
@@ -324,30 +329,39 @@ pub fn connect_notifications_to_dock(
     badge: &Label,
     badge_head: &Label,
     noti_all: &GtkBox,
-) { 
-    
+) {
     let history: Rc<RefCell<VecDeque<Notification>>> =
         Rc::new(RefCell::new(VecDeque::with_capacity(50)));
 
-    let pending_count: Rc<Cell<u32>>  = Rc::new(Cell::new(0));
-    let is_expanded:   Rc<Cell<bool>> = Rc::new(Cell::new(false));
-    let current_width: Rc<Cell<f64>>  = Rc::new(Cell::new(300.0));
+    let pending_count: Rc<Cell<u32>> = Rc::new(Cell::new(0));
+    let is_expanded: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let current_width: Rc<Cell<f64>> = Rc::new(Cell::new(300.0));
     let last_group: Rc<RefCell<Option<LastNotiGroup>>> = Rc::new(RefCell::new(None));
     let ctx = gtk4::glib::MainContext::default();
     ctx.spawn_local(clone!(
-        #[strong] noti_capsule,
-        #[strong] main_window,
-        #[strong] noti_all_window,
-        #[strong] app_img,
-        #[strong] cos_btn,
-        #[strong] badge,
-        #[strong] badge_head,
-        #[strong] noti_all,
+        #[strong]
+        noti_capsule,
+        #[strong]
+        main_window,
+        #[strong]
+        noti_all_window,
+        #[strong]
+        app_img,
+        #[strong]
+        cos_btn,
+        #[strong]
+        badge,
+        #[strong]
+        badge_head,
+        #[strong]
+        noti_all,
         async move {
             while let Some(notif) = rx.recv().await {
                 {
                     let mut h = history.borrow_mut();
-                    if h.len() == 50 { h.pop_front(); }
+                    if h.len() == 50 {
+                        h.pop_front();
+                    }
                     h.push_back(notif.clone());
                 }
 
@@ -355,7 +369,8 @@ pub fn connect_notifications_to_dock(
                 notification_icon.set_css_classes(&["notiIcon"]);
                 notification_icon.set_pixel_size(30);
 
-                let display = gtk4::gdk::Display::default().expect("[notifications] Failed to get default GDK display");
+                let display = gtk4::gdk::Display::default()
+                    .expect("[notifications] Failed to get default GDK display");
                 let icon_theme = gtk4::IconTheme::for_display(&display);
 
                 if icon_theme.has_icon(&notif.icon) {
@@ -369,7 +384,7 @@ pub fn connect_notifications_to_dock(
                 badge.set_visible(true);
                 badge_head.set_visible(true);
                 badge.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-                badge_head.set_text(&format!("{}",notif.summary));
+                badge_head.set_text(&format!("{}", notif.summary));
                 badge.set_text(&format!("{}", notif.body));
 
                 play_notification_sound();
@@ -392,190 +407,192 @@ pub fn connect_notifications_to_dock(
                         grouped_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
                         grouped_label.set_max_width_chars(45);
                         grouped_label.set_halign(gtk4::Align::Start);
+                        grouped_label.set_hexpand(true);
                         grouped_label.set_selectable(true);
                         group.details_vbox.prepend(&grouped_label);
                         fit_scroller(&group.scroller, &group.details_vbox);
                     }
                 } else {
+                    let noti_label_sum = Label::new(Some(&notif.summary));
+                    noti_label_sum.set_css_classes(&["notificationAllLabelSummary"]);
+                    noti_label_sum.set_halign(gtk4::Align::Start);
 
-                let noti_label_sum = Label::new(Some(&notif.summary));
-                noti_label_sum.set_css_classes(&["notificationAllLabelSummary"]);
-                noti_label_sum.set_halign(gtk4::Align::Start);
+                    let noti_label_bod = Label::new(Some(&clean.replace('\n', " ")));
+                    noti_label_bod.set_css_classes(&["notificationAllLabelBody"]);
+                    noti_label_bod.set_halign(gtk4::Align::Start);
+                    noti_label_bod.set_valign(gtk4::Align::Center);
+                    noti_label_bod.set_wrap(false);
+                    noti_label_bod.set_single_line_mode(true);
+                    noti_label_bod.set_width_request(100);
+                    noti_label_bod.set_ellipsize(gtk4::pango::EllipsizeMode::End);
 
-                let noti_label_bod = Label::new(Some(&clean.replace('\n', " ")));
-                noti_label_bod.set_css_classes(&["notificationAllLabelBody"]);
-                noti_label_bod.set_halign(gtk4::Align::Start);
-                noti_label_bod.set_valign(gtk4::Align::Center);
-                noti_label_bod.set_wrap(false);
-                noti_label_bod.set_single_line_mode(true);
-                noti_label_bod.set_width_request(100);
-                noti_label_bod.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                    let noti_label_all = GtkBox::new(gtk4::Orientation::Vertical, 2);
+                    noti_label_all.set_margin_start(10);
+                    noti_label_all.append(
+                        &Label::builder()
+                            .label(if notif.app_name.trim().is_empty() {
+                                "Notification"
+                            } else {
+                                &notif.app_name
+                            })
+                            .css_classes(["appName"])
+                            .hexpand(true)
+                            .halign(gtk4::Align::Start)
+                            .build(),
+                    );
+                    noti_label_all.append(&noti_label_sum);
 
-                let noti_label_all = GtkBox::new(gtk4::Orientation::Vertical, 2);
-                noti_label_all.set_margin_start(10);
-                noti_label_all.append(&Label::builder()
-                    .label(if notif.app_name.trim().is_empty() {
-                        "Notification"
-                    } else {
-                        &notif.app_name
-                    })
-                    .css_classes(["appName"])
-                    .hexpand(true)
-                    .halign(gtk4::Align::Start)
-                    .build()
-                );
-                noti_label_all.append(&noti_label_sum);
+                    let noti_all_box = GtkBox::new(gtk4::Orientation::Vertical, 0);
+                    noti_all_box.set_css_classes(&["notificationAll"]);
+                    noti_all_box.set_width_request(500);
+                    noti_all_box.set_hexpand(true);
+                    noti_all_box.set_margin_start(10);
+                    noti_all_box.set_margin_end(10);
+                    noti_all_box.set_vexpand(false);
+                    noti_all_box.set_valign(gtk4::Align::End);
+                    noti_all_box.set_halign(gtk4::Align::Center);
 
-                let noti_all_box = GtkBox::new(gtk4::Orientation::Vertical, 0);
-                noti_all_box.set_css_classes(&["notificationAll"]);
-                noti_all_box.set_width_request(500);
-                noti_all_box.set_hexpand(true);
-                noti_all_box.set_margin_start(10);
-                noti_all_box.set_margin_end(10);
-                noti_all_box.set_vexpand(false);
-                noti_all_box.set_valign(gtk4::Align::End);
-                noti_all_box.set_halign(gtk4::Align::Center);
+                    let noti_row = GtkBox::new(gtk4::Orientation::Horizontal, 0);
+                    noti_row.set_height_request(30);
+                    noti_row.set_hexpand(true);
 
-                let noti_row = GtkBox::new(gtk4::Orientation::Horizontal, 0);
-                noti_row.set_height_request(30);
-                noti_row.set_hexpand(true);
+                    let pop_label = Label::new(Some(&clean));
+                    pop_label.set_css_classes(&["notificationAllLabelBody"]);
+                    pop_label.set_wrap(true);
+                    pop_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+                    pop_label.set_max_width_chars(45);
+                    pop_label.set_halign(gtk4::Align::Start);
+                    pop_label.set_selectable(true);
 
-                let pop_label = Label::new(Some(&clean));
-                pop_label.set_css_classes(&["notificationAllLabelBody"]);
-                pop_label.set_wrap(true);
-                pop_label.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
-                pop_label.set_max_width_chars(45);
-                pop_label.set_halign(gtk4::Align::Start);
-                pop_label.set_selectable(true);
+                    let details_vbox = GtkBox::new(gtk4::Orientation::Vertical, 6);
+                    details_vbox.set_css_classes(&["notiPopupBox"]);
+                    details_vbox.set_margin_top(10);
+                    details_vbox.set_margin_bottom(5);
+                    details_vbox.append(&pop_label);
 
-                let details_vbox = GtkBox::new(gtk4::Orientation::Vertical, 6);
-                details_vbox.set_css_classes(&["notiPopupBox"]);
-                details_vbox.set_margin_top(10);
-                details_vbox.set_margin_bottom(5);
-                details_vbox.append(&pop_label);
+                    let revealer = Revealer::new();
+                    revealer.set_transition_type(gtk4::RevealerTransitionType::SlideDown);
+                    revealer.set_transition_duration(250);
+                    revealer.set_reveal_child(false);
+                    let scroller = wrap_in_scroller(&details_vbox);
+                    revealer.set_child(Some(&scroller));
 
-                let revealer = Revealer::new();
-                revealer.set_transition_type(gtk4::RevealerTransitionType::SlideDown);
-                revealer.set_transition_duration(250);
-                revealer.set_reveal_child(false);
-                let scroller = wrap_in_scroller(&details_vbox);
-                revealer.set_child(Some(&scroller));
-
-                revealer.connect_reveal_child_notify(clone!(
-                    #[weak] noti_all_window,
-                    move |_| {
-                        noti_all_window.set_layer(gtk4_layer_shell::Layer::Overlay);
-                    }
-                ));
-
-                revealer.connect_child_revealed_notify(clone!(
-                    #[weak] noti_all_window,
-                    move |r| {
-                        if !r.is_child_revealed() {
-                            let (w, _) = noti_all_window.default_size();
-                            noti_all_window.set_default_size(w, -1);
-                            noti_all_window.set_layer(gtk4_layer_shell::Layer::Bottom);
+                    revealer.connect_reveal_child_notify(clone!(
+                        #[weak]
+                        noti_all_window,
+                        move |_| {
+                            noti_all_window.set_layer(gtk4_layer_shell::Layer::Overlay);
                         }
-                    }
-                ));
+                    ));
 
-                let hover_ctrl = gtk4::EventControllerMotion::new();
-                let hover_pending: Rc<Cell<bool>> = Rc::new(Cell::new(false));
-
-                let pending_enter = Rc::clone(&hover_pending);
-                let revealer_enter = revealer.clone();
-                hover_ctrl.connect_enter(move |_, _, _| {
-                    pending_enter.set(true);
-                    let pending_timeout = Rc::clone(&pending_enter);
-                    let revealer_timeout = revealer_enter.clone();
-                    glib::timeout_add_local(Duration::from_millis(500), move || {
-                        if pending_timeout.get() {
-                            revealer_timeout.set_reveal_child(true);
+                    revealer.connect_child_revealed_notify(clone!(
+                        #[weak]
+                        noti_all_window,
+                        move |r| {
+                            if !r.is_child_revealed() {
+                                let (w, _) = noti_all_window.default_size();
+                                noti_all_window.set_default_size(w, -1);
+                                noti_all_window.set_layer(gtk4_layer_shell::Layer::Bottom);
+                            }
                         }
-                        glib::ControlFlow::Break
+                    ));
+
+                    let hover_ctrl = gtk4::EventControllerMotion::new();
+                    let hover_pending: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+
+                    let pending_enter = Rc::clone(&hover_pending);
+                    let revealer_enter = revealer.clone();
+                    hover_ctrl.connect_enter(move |_, _, _| {
+                        pending_enter.set(true);
+                        let pending_timeout = Rc::clone(&pending_enter);
+                        let revealer_timeout = revealer_enter.clone();
+                        glib::timeout_add_local(Duration::from_millis(500), move || {
+                            if pending_timeout.get() {
+                                revealer_timeout.set_reveal_child(true);
+                            }
+                            glib::ControlFlow::Break
+                        });
                     });
-                });
 
-                let pending_leave = Rc::clone(&hover_pending);
-                let revealer_leave = revealer.clone();
-                hover_ctrl.connect_leave(move |_| {
-                    pending_leave.set(false);
-                    revealer_leave.set_reveal_child(false);
-                });
+                    let pending_leave = Rc::clone(&hover_pending);
+                    let revealer_leave = revealer.clone();
+                    hover_ctrl.connect_leave(move |_| {
+                        pending_leave.set(false);
+                        revealer_leave.set_reveal_child(false);
+                    });
 
-                noti_all_box.add_controller(hover_ctrl);
+                    noti_all_box.add_controller(hover_ctrl);
 
-                let delete_btn = Button::new();
-                let delete = Image::from_file("/var/lib/cynager/icons/close.svg");
-                delete.set_icon_size(gtk4::IconSize::Normal);
-                delete_btn.set_child(Some(&delete));
-                delete_btn.set_css_classes(&["deleteBtn"]);
-                delete_btn.set_width_request(28);
-                delete_btn.set_height_request(28);
-                delete_btn.set_hexpand(true);
-                delete_btn.set_halign(gtk4::Align::End);
-                delete_btn.set_cursor_from_name(Some("pointer"));
+                    let delete_btn = Button::new();
+                    let delete = Image::from_file("/var/lib/cynager/icons/close.svg");
+                    delete.set_icon_size(gtk4::IconSize::Normal);
+                    delete_btn.set_child(Some(&delete));
+                    delete_btn.set_css_classes(&["deleteBtn"]);
+                    delete_btn.set_width_request(28);
+                    delete_btn.set_height_request(28);
+                    delete_btn.set_hexpand(true);
+                    delete_btn.set_halign(gtk4::Align::End);
+                    delete_btn.set_cursor_from_name(Some("pointer"));
 
-                noti_row.append(&notification_icon);
-                noti_row.append(&noti_label_all);
-                noti_row.append(&delete_btn);
+                    noti_row.append(&notification_icon);
+                    noti_row.append(&noti_label_all);
+                    noti_row.append(&delete_btn);
 
-                noti_all_box.append(&noti_row);
-                noti_all_box.append(&revealer);
+                    noti_all_box.append(&noti_row);
+                    noti_all_box.append(&revealer);
 
-                if noti_all.first_child().is_none() {
-                    noti_all.append(&build_clear_button(&noti_all, &last_group));
-                }
+                    if noti_all.first_child().is_none() {
+                        noti_all.append(&build_clear_button(&noti_all, &last_group));
+                    }
 
-                let header = noti_all.first_child();
-                noti_all.insert_child_after(&noti_all_box, header.as_ref());
+                    let header = noti_all.first_child();
+                    noti_all.insert_child_after(&noti_all_box, header.as_ref());
 
-                let noti_all_clone = noti_all.clone();
-                let last_group_del = Rc::clone(&last_group);
-                let details_vbox_del = details_vbox.clone();
-                delete_btn.connect_clicked( move |_| {
-                    noti_all_clone.remove(&noti_all_box);
+                    let noti_all_clone = noti_all.clone();
+                    let last_group_del = Rc::clone(&last_group);
+                    let details_vbox_del = details_vbox.clone();
+                    delete_btn.connect_clicked(move |_| {
+                        noti_all_clone.remove(&noti_all_box);
 
-                    {
-                        let mut lg = last_group_del.borrow_mut();
-                        let is_current_group = lg
-                            .as_ref()
-                            .map(|g| g.details_vbox == details_vbox_del)
-                            .unwrap_or(false);
-                        if is_current_group {
-                            *lg = None;
+                        {
+                            let mut lg = last_group_del.borrow_mut();
+                            let is_current_group = lg
+                                .as_ref()
+                                .map(|g| g.details_vbox == details_vbox_del)
+                                .unwrap_or(false);
+                            if is_current_group {
+                                *lg = None;
+                            }
                         }
-                    }
 
-                    let mut remaining = 0;
-                    let mut child = noti_all_clone.first_child();
-                    while let Some(w) = child {
-                        remaining += 1;
-                        child = w.next_sibling();
-                    }
-                    if remaining <= 2 {
-                        clear_all_notifications(&noti_all_clone, &last_group_del);
-                    }
-                });
+                        let mut remaining = 0;
+                        let mut child = noti_all_clone.first_child();
+                        while let Some(w) = child {
+                            remaining += 1;
+                            child = w.next_sibling();
+                        }
+                        if remaining <= 2 {
+                            clear_all_notifications(&noti_all_clone, &last_group_del);
+                        }
+                    });
 
-                *last_group.borrow_mut() = Some(LastNotiGroup {
-                    summary: notif.summary.clone(),
-                    details_vbox,
-                    scroller,
-                    body_label: noti_label_bod,
-                });
-
+                    *last_group.borrow_mut() = Some(LastNotiGroup {
+                        summary: notif.summary.clone(),
+                        details_vbox,
+                        scroller,
+                        body_label: noti_label_bod,
+                    });
                 }
 
                 pending_count.set(pending_count.get() + 1);
 
-                let display  = gtk4::gdk::Display::default().expect("no display");
+                let display = gtk4::gdk::Display::default().expect("no display");
                 let monitors = display.monitors();
 
                 if let Some(monitor) = monitors.item(0).and_downcast::<gtk4::gdk::Monitor>() {
-                    let geometry     = monitor.geometry();
+                    let geometry = monitor.geometry();
                     let target_width = (geometry.width() as f64 * 0.8) as i32;
-                    let start_width  = 300i32;
+                    let start_width = 300i32;
                     let increment_per_frame =
                         (target_width - start_width) as f64 / (1500.0 / (1000.0 / 114.0));
 
@@ -591,7 +608,7 @@ pub fn connect_notifications_to_dock(
                         }
 
                         main_window.set_namespace(Some("notification!"));
-                        let noti_capsule_anim   = noti_capsule.clone();
+                        let noti_capsule_anim = noti_capsule.clone();
                         let current_width_anim = Rc::clone(&current_width);
                         let main_c = main_window.clone();
 
@@ -603,7 +620,11 @@ pub fn connect_notifications_to_dock(
                                     current_width_anim.set(target_width as f64);
                                     noti_capsule_anim.set_width_request(target_width);
                                     main_c.set_width_request(current_width_anim.get() as i32 + 30);
-                                    noti_capsule_anim.set_css_classes(&["blip", "timeCapsule", "notiCapsule"]);
+                                    noti_capsule_anim.set_css_classes(&[
+                                        "blip",
+                                        "timeCapsule",
+                                        "notiCapsule",
+                                    ]);
                                     return gtk4::glib::ControlFlow::Break;
                                 }
                                 current_width_anim.set(next_w);
@@ -627,14 +648,14 @@ pub fn connect_notifications_to_dock(
                     }
 
                     let pending_count_hide = Rc::clone(&pending_count);
-                    let is_expanded_hide   = Rc::clone(&is_expanded);
+                    let is_expanded_hide = Rc::clone(&is_expanded);
                     let current_width_hide = Rc::clone(&current_width);
-                    let noti_capsule_hide   = noti_capsule.clone();
-                    let main_window_hide   = main_window.clone();
-                    let app_img_hide       = app_img.clone();
-                    let cos_btn_hide       = cos_btn.clone();
-                    let badge_hide         = badge.clone();
-                    let badgeh_hide         = badge_head.clone();
+                    let noti_capsule_hide = noti_capsule.clone();
+                    let main_window_hide = main_window.clone();
+                    let app_img_hide = app_img.clone();
+                    let cos_btn_hide = cos_btn.clone();
+                    let badge_hide = badge.clone();
+                    let badgeh_hide = badge_head.clone();
 
                     glib::timeout_add_local(std::time::Duration::from_millis(10000), move || {
                         let remaining = pending_count_hide.get().saturating_sub(1);
@@ -647,9 +668,9 @@ pub fn connect_notifications_to_dock(
                             cos_btn_hide.remove_css_class("spinning-coin");
                             is_expanded_hide.set(false);
 
-                            let noti_capsule_c   = noti_capsule_hide.clone();
+                            let noti_capsule_c = noti_capsule_hide.clone();
                             let current_width_c = Rc::clone(&current_width_hide);
-                            let main_c          = main_window_hide.clone();
+                            let main_c = main_window_hide.clone();
 
                             glib::timeout_add_local(
                                 std::time::Duration::from_millis(6),

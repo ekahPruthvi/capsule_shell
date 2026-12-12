@@ -327,7 +327,7 @@ This page catalogs CSS class names found in `config/capsule/light.css` and `conf
 - **Rust references:** src/ctrl.rs
 - **Purpose:** Styling hook for a GTK widget, state, layout container, or interaction state. Inspect the matching selector for exact colors, dimensions, transitions, and pseudo-state rules.
 
-### `.netListScroll`
+### `.noscroller`
 
 - **Defined in:** `dark.css`
 - **Rust references:** src/ctrl.rs

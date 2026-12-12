@@ -1,53 +1,56 @@
+use chrono::Local;
+use gtk4::gdk::Display;
+use gtk4::gio::File;
 use gtk4::{
     Application, ApplicationWindow, Box as GtkBox, Button, CssProvider, EventControllerMotion,
     Image, Label, Orientation, glib, prelude::*,
 };
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
-use gtk4::gdk::Display;
-use std::{env, process::Command, time::Duration};
-use chrono::Local;
-use gtk4::gio::File;
-use std::rc::Rc;
-use std::process::exit;
 use libc;
-use niri_ipc::{socket::Socket, Action, PositionChange, Request, Response, WorkspaceReferenceArg};
+use niri_ipc::{Action, PositionChange, Request, Response, WorkspaceReferenceArg, socket::Socket};
 use std::cell::RefCell;
+use std::process::exit;
+use std::rc::Rc;
+use std::{env, process::Command, time::Duration};
 
-mod notifications;
-mod lockscreen;
-mod osd;
-mod widgets;
 mod ctrl;
 mod desktopstat;
+mod lockscreen;
+mod notifications;
+mod osd;
+mod widgets;
 
 use self_update::cargo_crate_version;
 
-use widgets::{
-    system::spawn_sys_widget,
-    calendar::spawn_calendar_widget,
-    battery::spawn_bat_widget,
-    stick::spawn_stick_widget,
-    appd::spawn_appd_widget,
-    git::spawn_git_widget,
-    kill
-};
 use ctrl::{NetworkHub, NetworkState, spawn_ctrl_capsules};
 use desktopstat::HideBus;
+use widgets::{
+    appd::spawn_appd_widget, battery::spawn_bat_widget, calendar::spawn_calendar_widget,
+    git::spawn_git_widget, kill, stick::spawn_stick_widget, system::spawn_sys_widget,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 struct WidgetConfig {
-    cal:      bool,
-    sys:      bool,
+    cal: bool,
+    sys: bool,
     shellout: String,
-    bat:      bool,
-    stick:    bool,
+    bat: bool,
+    stick: bool,
     appd: bool,
-    git:      bool,
+    git: bool,
 }
 
 impl Default for WidgetConfig {
     fn default() -> Self {
-        Self { cal: false, sys: false, shellout: String::new(), bat: false, stick: false, appd: false, git: false }
+        Self {
+            cal: false,
+            sys: false,
+            shellout: String::new(),
+            bat: false,
+            stick: false,
+            appd: false,
+            git: false,
+        }
     }
 }
 
@@ -55,9 +58,9 @@ fn parse_widget_config(path: &str) -> Option<WidgetConfig> {
     let content = std::fs::read_to_string(path).ok()?;
 
     let set_start = content.find(":set")?;
-    let set_body  = &content[set_start + 4..];
-    let set_end   = set_body.find(":end")?;
-    let set_body  = &set_body[..set_end];
+    let set_body = &content[set_start + 4..];
+    let set_end = set_body.find(":end")?;
+    let set_body = &set_body[..set_end];
 
     let mut shellout = String::new();
     for line in set_body.lines() {
@@ -71,29 +74,34 @@ fn parse_widget_config(path: &str) -> Option<WidgetConfig> {
         }
     }
 
-    let w_start      = set_body.find("widgets")?;
-    let after_w      = &set_body[w_start + "widgets".len()..];
-    let brace_open   = after_w.find('{')? + 1;
+    let w_start = set_body.find("widgets")?;
+    let after_w = &set_body[w_start + "widgets".len()..];
+    let brace_open = after_w.find('{')? + 1;
     let widget_block = &after_w[brace_open..];
-    let brace_close  = widget_block.find('}')?;
+    let brace_close = widget_block.find('}')?;
     let widget_block = &widget_block[..brace_close];
 
-    let mut cfg = WidgetConfig { shellout, ..Default::default() };
+    let mut cfg = WidgetConfig {
+        shellout,
+        ..Default::default()
+    };
     for line in widget_block.lines() {
         let line = line.trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
         let line = line.strip_prefix(':').unwrap_or(line);
         let mut parts = line.splitn(2, ':');
         let key = parts.next().map(str::trim).unwrap_or("");
         let val = parts.next().map(str::trim).unwrap_or("false");
         match key {
-            "cal"   => cfg.cal   = val == "true",
-            "sys"   => cfg.sys   = val == "true",
-            "bat"   => cfg.bat   = val == "true",
+            "cal" => cfg.cal = val == "true",
+            "sys" => cfg.sys = val == "true",
+            "bat" => cfg.bat = val == "true",
             "stick" => cfg.stick = val == "true",
             "appd" => cfg.appd = val == "true",
-            "git"   => cfg.git   = val == "true",
-            _       => {}
+            "git" => cfg.git = val == "true",
+            _ => {}
         }
     }
     Some(cfg)
@@ -101,7 +109,7 @@ fn parse_widget_config(path: &str) -> Option<WidgetConfig> {
 
 fn spawn_probe_watcher(
     probe_path: String,
-    interval:   Duration,
+    interval: Duration,
 ) -> std::sync::mpsc::Receiver<WidgetConfig> {
     let (sender, receiver) = std::sync::mpsc::channel::<WidgetConfig>();
     std::thread::spawn(move || {
@@ -109,7 +117,9 @@ fn spawn_probe_watcher(
         loop {
             let cfg = parse_widget_config(&probe_path).unwrap_or_default();
             if Some(&cfg) != last.as_ref() {
-                if sender.send(cfg.clone()).is_err() { break; }
+                if sender.send(cfg.clone()).is_err() {
+                    break;
+                }
                 last = Some(cfg);
             }
             std::thread::sleep(interval);
@@ -118,10 +128,7 @@ fn spawn_probe_watcher(
     receiver
 }
 
-fn resolve_monitor(
-    display:   &gtk4::gdk::Display,
-    connector: &str,
-) -> Option<gtk4::gdk::Monitor> {
+fn resolve_monitor(display: &gtk4::gdk::Display, connector: &str) -> Option<gtk4::gdk::Monitor> {
     if connector.is_empty() || connector == "default" {
         return None;
     }
@@ -139,21 +146,23 @@ fn pin_to_monitor(window: &ApplicationWindow, monitor: Option<&gtk4::gdk::Monito
 
 #[derive(Clone)]
 struct WindowRecord {
-    id:           u64,
+    id: u64,
     workspace_id: Option<u64>,
     column_index: Option<usize>,
-    row_index:    Option<usize>,
-    is_floating:  bool,
-    float_x:      Option<f64>,
-    float_y:      Option<f64>,
-    float_w:      i32,
-    float_h:      i32,
-    corner_x:     Option<f64>,
-    corner_y:     Option<f64>,
+    row_index: Option<usize>,
+    is_floating: bool,
+    float_x: Option<f64>,
+    float_y: Option<f64>,
+    float_w: i32,
+    float_h: i32,
+    corner_x: Option<f64>,
+    corner_y: Option<f64>,
 }
 
 fn get_focused_window_id() -> Option<u64> {
-    let Ok(mut sock) = Socket::connect() else { return None };
+    let Ok(mut sock) = Socket::connect() else {
+        return None;
+    };
     match sock.send(Request::FocusedWindow) {
         Ok(Ok(Response::FocusedWindow(Some(w)))) => Some(w.id),
         _ => None,
@@ -167,31 +176,33 @@ fn send_action(action: Action) {
 }
 
 fn get_windows() -> Vec<WindowRecord> {
-    let Ok(mut sock) = Socket::connect() else { return vec![] };
+    let Ok(mut sock) = Socket::connect() else {
+        return vec![];
+    };
     match sock.send(Request::Windows) {
         Ok(Ok(Response::Windows(windows))) => windows
             .into_iter()
             .map(|w| {
                 let (column_index, row_index) = match w.layout.pos_in_scrolling_layout {
                     Some((col, row)) => (Some(col), Some(row)),
-                    None             => (None, None),
+                    None => (None, None),
                 };
                 let (float_x, float_y) = match w.layout.tile_pos_in_workspace_view {
                     Some((x, y)) => (Some(x), Some(y)),
-                    None         => (None, None),
+                    None => (None, None),
                 };
                 WindowRecord {
-                    id:           w.id,
+                    id: w.id,
                     workspace_id: w.workspace_id,
                     column_index,
                     row_index,
-                    is_floating:  w.is_floating,
+                    is_floating: w.is_floating,
                     float_x,
                     float_y,
-                    float_w:      w.layout.window_size.0,
-                    float_h:      w.layout.window_size.1,
-                    corner_x:     None,
-                    corner_y:     None,
+                    float_w: w.layout.window_size.0,
+                    float_h: w.layout.window_size.1,
+                    corner_x: None,
+                    corner_y: None,
                 }
             })
             .collect(),
@@ -199,9 +210,10 @@ fn get_windows() -> Vec<WindowRecord> {
     }
 }
 
-
 fn get_focused_output_size() -> Option<(f64, f64)> {
-    let Ok(mut sock) = Socket::connect() else { return None };
+    let Ok(mut sock) = Socket::connect() else {
+        return None;
+    };
     match sock.send(Request::FocusedOutput) {
         Ok(Ok(Response::FocusedOutput(Some(output)))) => {
             output.logical.map(|l| (l.width as f64, l.height as f64))
@@ -211,27 +223,39 @@ fn get_focused_output_size() -> Option<(f64, f64)> {
 }
 
 fn corner_hide_target(
-    orig_x: f64, orig_y: f64,
-    win_w: i32, win_h: i32,
-    screen_w: f64, screen_h: f64,
+    orig_x: f64,
+    orig_y: f64,
+    win_w: i32,
+    win_h: i32,
+    screen_w: f64,
+    screen_h: f64,
 ) -> (f64, f64) {
     const PEEK: f64 = 10.0;
     let cx = orig_x + win_w as f64 / 2.0;
     let cy = orig_y + win_h as f64 / 2.0;
-    let to_right  = cx > screen_w / 2.0;
+    let to_right = cx > screen_w / 2.0;
     let to_bottom = cy > screen_h / 2.0;
-    let tx = if to_right  { screen_w - PEEK } else { PEEK - win_w as f64 };
-    let ty = if to_bottom { screen_h - PEEK } else { PEEK - win_h as f64 };
+    let tx = if to_right {
+        screen_w - PEEK
+    } else {
+        PEEK - win_w as f64
+    };
+    let ty = if to_bottom {
+        screen_h - PEEK
+    } else {
+        PEEK - win_h as f64
+    };
     (tx, ty)
 }
 
 fn animate_float_window(
-    win_id:  u64,
-    from_x:  f64, from_y:  f64,
-    to_x:    f64, to_y:    f64,
+    win_id: u64,
+    from_x: f64,
+    from_y: f64,
+    to_x: f64,
+    to_y: f64,
     on_done: impl Fn() + 'static,
 ) {
-
     const STEPS: u32 = 18;
     const TICK_MS: u64 = 16;
     let mut step = 0u32;
@@ -260,10 +284,9 @@ fn animate_float_window(
 
 fn network_icon_and_tip(state: &ctrl::NetworkState) -> (&'static str, String) {
     match state {
-        NetworkState::WifiConnected(ssid) => (
-            "/var/lib/cynager/icons/wifi.svg",
-            format!("WiFi: {}", ssid),
-        ),
+        NetworkState::WifiConnected(ssid) => {
+            ("/var/lib/cynager/icons/wifi.svg", format!("WiFi: {}", ssid))
+        }
         NetworkState::EthernetConnected(iface) => (
             "/var/lib/cynager/icons/ethernet.svg",
             format!("Ethernet: ({})", iface),
@@ -285,7 +308,7 @@ fn network_icon_and_tip(state: &ctrl::NetworkState) -> (&'static str, String) {
 
 #[derive(Debug, Clone, PartialEq)]
 struct BatteryState {
-    percent:  u8,
+    percent: u8,
     charging: bool,
 }
 
@@ -303,15 +326,17 @@ fn get_battery_state() -> Option<BatteryState> {
             .and_then(|s| s.trim().parse().ok())
             .unwrap_or(0);
 
-        let status = std::fs::read_to_string(base.join("status"))
-            .unwrap_or_default();
+        let status = std::fs::read_to_string(base.join("status")).unwrap_or_default();
         let charging = matches!(status.trim(), "Charging" | "Full");
 
         if capacity < 20 && !charging && !std::path::Path::new("/tmp/batt_no_ask.var").exists() {
             let _ = Command::new("batt_low").status();
         }
 
-        return Some(BatteryState { percent: capacity, charging });
+        return Some(BatteryState {
+            percent: capacity,
+            charging,
+        });
     }
     None
 }
@@ -322,16 +347,20 @@ fn battery_icon(state: &BatteryState) -> &'static str {
     } else {
         match state.percent {
             75..=100 => "/var/lib/cynager/icons/battfull.svg",
-            40..=74  => "/var/lib/cynager/icons/batthigh.svg",
-            15..=39  => "/var/lib/cynager/icons/battlow.svg",
-            _        => "/var/lib/cynager/icons/battempty.svg",
+            40..=74 => "/var/lib/cynager/icons/batthigh.svg",
+            15..=39 => "/var/lib/cynager/icons/battlow.svg",
+            _ => "/var/lib/cynager/icons/battempty.svg",
         }
     }
 }
 
 fn battery_tip(state: &BatteryState) -> String {
-    let status = if state.charging { "Charging" } else { "Discharging" };
-    return format!("{} · {}%", status, state.percent)
+    let status = if state.charging {
+        "Charging"
+    } else {
+        "Discharging"
+    };
+    return format!("{} · {}%", status, state.percent);
 }
 
 fn spawn_battery_watcher(interval: Duration) -> std::sync::mpsc::Receiver<Option<BatteryState>> {
@@ -341,7 +370,9 @@ fn spawn_battery_watcher(interval: Duration) -> std::sync::mpsc::Receiver<Option
         loop {
             let state = get_battery_state();
             if Some(&state) != last.as_ref() {
-                if tx.send(state.clone()).is_err() { break; }
+                if tx.send(state.clone()).is_err() {
+                    break;
+                }
                 last = Some(state);
             }
             std::thread::sleep(interval);
@@ -366,7 +397,7 @@ fn spawn_lockscreen_process() {
 fn coping_with(app: &Application) {
     let rx = notifications::spawn_messaging_daemon();
 
-    let css      = CssProvider::new();
+    let css = CssProvider::new();
     let home_dir = env::var("HOME").unwrap_or_else(|_| ".".to_string());
     let css_path = format!("{}/.config/capsule/dark.css", home_dir);
     css.load_from_file(&File::for_path(&css_path));
@@ -423,7 +454,6 @@ fn coping_with(app: &Application) {
         // .halign(gtk4::Align::End)
         .build();
 
-
     let time_win = time_capsule.clone();
     let time_actual_window = time_window.clone();
 
@@ -441,7 +471,7 @@ fn coping_with(app: &Application) {
         glib::ControlFlow::Continue
     });
 
-    let cos= Button::new();
+    let cos = Button::new();
     let cos_logo = Image::from_file("/var/lib/cynager/icons/cos.svg");
     cos_logo.set_pixel_size(26);
     cos.set_child(Some(&cos_logo));
@@ -529,9 +559,9 @@ fn coping_with(app: &Application) {
 
     {
         let net_hub = net_hub.clone();
-        let img_c   = net_image.clone();
-        let btn_c   = network.clone();
-        let last    = Rc::new(RefCell::new(initial_net_state));
+        let img_c = net_image.clone();
+        let btn_c = network.clone();
+        let last = Rc::new(RefCell::new(initial_net_state));
 
         glib::timeout_add_local(Duration::from_millis(500), move || {
             let state = net_hub.get();
@@ -588,20 +618,24 @@ fn coping_with(app: &Application) {
     let overlay_open: Rc<RefCell<bool>> = Rc::new(RefCell::new(false));
     let ctrl_win = spawn_ctrl_capsules(app, overlay_open.clone(), net_hub.clone());
     {
-        let flag  = overlay_open.clone();
+        let flag = overlay_open.clone();
         let ctrl_win_clone = ctrl_win.clone();
         network.connect_clicked(move |_| {
-            if *flag.borrow() { return; }
+            if *flag.borrow() {
+                return;
+            }
             *flag.borrow_mut() = true;
             ctrl_win_clone.set_visible(true);
         });
     }
 
     if has_battery {
-        let flag  = overlay_open.clone();
+        let flag = overlay_open.clone();
         let ctrl_win_clone = ctrl_win.clone();
         battery.connect_clicked(move |_| {
-            if *flag.borrow() { return; }
+            if *flag.borrow() {
+                return;
+            }
             *flag.borrow_mut() = true;
             ctrl_win_clone.set_visible(true);
         });
@@ -612,14 +646,21 @@ fn coping_with(app: &Application) {
 
     #[derive(Clone)]
     enum ClippyPayload {
-        File { uri: String, mime: Option<&'static str> },
-        Link { url: String },
-        Text { text: String },
+        File {
+            uri: String,
+            mime: Option<&'static str>,
+        },
+        Link {
+            url: String,
+        },
+        Text {
+            text: String,
+        },
     }
 
     #[derive(Clone)]
     struct ClippyItem {
-        btn:     Button,
+        btn: Button,
         payload: ClippyPayload,
     }
 
@@ -631,8 +672,8 @@ fn coping_with(app: &Application) {
     let clippy_row = GtkBox::new(Orientation::Horizontal, 4);
     clippy.append(&clippy_row);
 
-    let clippy_items:  Rc<RefCell<Vec<ClippyItem>>>  = Rc::new(RefCell::new(vec![]));
-    let clippy_master: Rc<RefCell<Option<Button>>>   = Rc::new(RefCell::new(None));
+    let clippy_items: Rc<RefCell<Vec<ClippyItem>>> = Rc::new(RefCell::new(vec![]));
+    let clippy_master: Rc<RefCell<Option<Button>>> = Rc::new(RefCell::new(None));
 
     let clip_hover = EventControllerMotion::new();
     let clippy_enter_clone = clippy.clone();
@@ -679,34 +720,36 @@ fn coping_with(app: &Application) {
             .to_lowercase();
         match ext.as_str() {
             // images
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tiff" | "ico"
-                => "image-x-generic".to_string(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tiff" | "ico" => {
+                "image-x-generic".to_string()
+            }
             // video
-            "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv"
-                => "video-x-generic".to_string(),
+            "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" => "video-x-generic".to_string(),
             // audio
-            "mp3" | "flac" | "ogg" | "wav" | "aac" | "m4a" | "opus"
-                => "audio-x-generic".to_string(),
+            "mp3" | "flac" | "ogg" | "wav" | "aac" | "m4a" | "opus" => {
+                "audio-x-generic".to_string()
+            }
             // documents
-            "pdf"  => "application-pdf".to_string(),
+            "pdf" => "application-pdf".to_string(),
             "doc" | "docx" => "application-msword".to_string(),
             "xls" | "xlsx" => "application-vnd.ms-excel".to_string(),
             "ppt" | "pptx" => "application-vnd.ms-powerpoint".to_string(),
-            "odt"  => "application-vnd.oasis.opendocument.text".to_string(),
+            "odt" => "application-vnd.oasis.opendocument.text".to_string(),
             // text / code
             "txt" | "md" | "rst" => "text-x-generic".to_string(),
-            "rs"   => "text-x-rust".to_string(),
-            "py"   => "text-x-python".to_string(),
-            "jar"  => "text-x-java".to_string(),
+            "rs" => "text-x-rust".to_string(),
+            "py" => "text-x-python".to_string(),
+            "jar" => "text-x-java".to_string(),
             "js" | "ts" => "text-x-javascript".to_string(),
             "html" | "htm" => "text-html".to_string(),
-            "css"  => "text-css".to_string(),
-            "c" | "h"  => "text-x-csrc".to_string(),
+            "css" => "text-css".to_string(),
+            "c" | "h" => "text-x-csrc".to_string(),
             "cpp" | "hpp" => "text-x-c++src".to_string(),
             "sh" | "bash" => "application-x-shellscript".to_string(),
             // archives
-            "zip" | "tar" | "gz" | "bz2" | "xz" | "7z" | "rar"
-                => "application-x-archive".to_string(),
+            "zip" | "tar" | "gz" | "bz2" | "xz" | "7z" | "rar" => {
+                "application-x-archive".to_string()
+            }
             // executables
             "exe" | "bin" => "application-x-executable".to_string(),
             _ => {
@@ -720,25 +763,29 @@ fn coping_with(app: &Application) {
     }
 
     fn mime_for_path(path: &std::path::Path) -> &'static str {
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
         match ext.as_str() {
-            "png"  => "image/png",
+            "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
-            "gif"  => "image/gif",
+            "gif" => "image/gif",
             "webp" => "image/webp",
-            "svg"  => "image/svg+xml",
-            "bmp"  => "image/bmp",
-            "mp4"  => "video/mp4",
-            "mkv"  => "video/x-matroska",
+            "svg" => "image/svg+xml",
+            "bmp" => "image/bmp",
+            "mp4" => "video/mp4",
+            "mkv" => "video/x-matroska",
             "webm" => "video/webm",
-            "mp3"  => "audio/mpeg",
-            "ogg"  => "audio/ogg",
+            "mp3" => "audio/mpeg",
+            "ogg" => "audio/ogg",
             "flac" => "audio/flac",
-            "wav"  => "audio/wav",
-            "pdf"  => "application/pdf",
+            "wav" => "audio/wav",
+            "pdf" => "application/pdf",
             "txt" | "md" => "text/plain",
             "html" | "htm" => "text/html",
-            _      => "application/octet-stream",
+            _ => "application/octet-stream",
         }
     }
 
@@ -749,9 +796,7 @@ fn coping_with(app: &Application) {
             if b == b'%' {
                 let h1 = bytes.next().unwrap_or(b'?');
                 let h2 = bytes.next().unwrap_or(b'?');
-                if let Ok(n) = u8::from_str_radix(
-                    &format!("{}{}", h1 as char, h2 as char), 16
-                ) {
+                if let Ok(n) = u8::from_str_radix(&format!("{}{}", h1 as char, h2 as char), 16) {
                     out.push(n as char);
                     continue;
                 }
@@ -778,7 +823,7 @@ fn coping_with(app: &Application) {
 
     fn build_master_drag_icon(
         display: &gtk4::gdk::Display,
-        items:   &[ClippyItem],
+        items: &[ClippyItem],
     ) -> Option<gtk4::gdk::Paintable> {
         if items.is_empty() {
             return None;
@@ -809,7 +854,10 @@ fn coping_with(app: &Application) {
             paintable.snapshot(&snapshot, TILE as f64, TILE as f64);
             snapshot.restore();
         }
-        snapshot.to_paintable(Some(&gtk4::graphene::Size::new(canvas as f32, canvas as f32)))
+        snapshot.to_paintable(Some(&gtk4::graphene::Size::new(
+            canvas as f32,
+            canvas as f32,
+        )))
     }
 
     fn build_master_provider(items: &[ClippyItem]) -> Option<gtk4::gdk::ContentProvider> {
@@ -818,9 +866,9 @@ fn coping_with(app: &Application) {
         }
 
         let mut providers: Vec<gtk4::gdk::ContentProvider> = vec![];
-        let mut uri_lines:  Vec<String> = vec![];
+        let mut uri_lines: Vec<String> = vec![];
         let mut text_lines: Vec<String> = vec![];
-        let mut gfiles:     Vec<gtk4::gio::File> = vec![];
+        let mut gfiles: Vec<gtk4::gio::File> = vec![];
 
         for item in items {
             match &item.payload {
@@ -829,11 +877,13 @@ fn coping_with(app: &Application) {
                     gfiles.push(gtk4::gio::File::for_uri(uri));
 
                     if items.len() == 1 {
-                        if let (Some(mime), Some(local_path)) = (mime, uri.strip_prefix("file://")) {
+                        if let (Some(mime), Some(local_path)) = (mime, uri.strip_prefix("file://"))
+                        {
                             let decoded = percent_decode(local_path);
                             if let Ok(file_bytes) = std::fs::read(&decoded) {
                                 let gbytes = glib::Bytes::from_owned(file_bytes);
-                                providers.push(gtk4::gdk::ContentProvider::for_bytes(mime, &gbytes));
+                                providers
+                                    .push(gtk4::gdk::ContentProvider::for_bytes(mime, &gbytes));
                             }
                         }
                     }
@@ -848,7 +898,6 @@ fn coping_with(app: &Application) {
             }
         }
 
-
         if !gfiles.is_empty() {
             if gfiles.len() == 1 {
                 let gfile_val = glib::Value::from(&gfiles[0]);
@@ -861,16 +910,28 @@ fn coping_with(app: &Application) {
         }
 
         if !uri_lines.is_empty() {
-            let uri_list  = uri_lines.iter().map(|u| format!("{u}\r\n")).collect::<String>();
+            let uri_list = uri_lines
+                .iter()
+                .map(|u| format!("{u}\r\n"))
+                .collect::<String>();
             let uri_bytes = glib::Bytes::from_owned(uri_list.into_bytes());
-            providers.push(gtk4::gdk::ContentProvider::for_bytes("text/uri-list", &uri_bytes));
+            providers.push(gtk4::gdk::ContentProvider::for_bytes(
+                "text/uri-list",
+                &uri_bytes,
+            ));
         }
 
         if !text_lines.is_empty() {
-            let joined     = text_lines.join("\n");
+            let joined = text_lines.join("\n");
             let text_bytes = glib::Bytes::from_owned(joined.into_bytes());
-            providers.push(gtk4::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &text_bytes));
-            providers.push(gtk4::gdk::ContentProvider::for_bytes("text/plain", &text_bytes));
+            providers.push(gtk4::gdk::ContentProvider::for_bytes(
+                "text/plain;charset=utf-8",
+                &text_bytes,
+            ));
+            providers.push(gtk4::gdk::ContentProvider::for_bytes(
+                "text/plain",
+                &text_bytes,
+            ));
         }
 
         if providers.is_empty() {
@@ -881,10 +942,10 @@ fn coping_with(app: &Application) {
     }
 
     fn sync_clippy_master(
-        clippy:    &GtkBox,
+        clippy: &GtkBox,
         items_box: &GtkBox,
-        items:     &Rc<RefCell<Vec<ClippyItem>>>,
-        master:    &Rc<RefCell<Option<Button>>>,
+        items: &Rc<RefCell<Vec<ClippyItem>>>,
+        master: &Rc<RefCell<Option<Button>>>,
     ) {
         let count = items.borrow().len();
         if count < 2 {
@@ -912,13 +973,18 @@ fn coping_with(app: &Application) {
         drag_src.set_actions(gtk4::gdk::DragAction::COPY | gtk4::gdk::DragAction::MOVE);
 
         let items_for_prepare = items.clone();
-        drag_src.connect_prepare(move |_src, _, _| {
-            build_master_provider(&items_for_prepare.borrow())
-        });
+        drag_src
+            .connect_prepare(move |_src, _, _| build_master_provider(&items_for_prepare.borrow()));
 
         let items_for_drag_begin = items.clone();
         drag_src.connect_drag_begin(move |src, _drag| {
-            clippy_drag_started(items_for_drag_begin.borrow().iter().map(|i| i.btn.clone()).collect());
+            clippy_drag_started(
+                items_for_drag_begin
+                    .borrow()
+                    .iter()
+                    .map(|i| i.btn.clone())
+                    .collect(),
+            );
             let display = gtk4::gdk::Display::default().expect("No display found");
 
             match build_master_drag_icon(&display, &items_for_drag_begin.borrow()) {
@@ -936,7 +1002,6 @@ fn coping_with(app: &Application) {
                     src.set_icon(Some(&paintable), 24, 24);
                 }
             }
-
         });
 
         drag_src.connect_drag_end(move |_, _drag, _delete_data| {
@@ -965,11 +1030,11 @@ fn coping_with(app: &Application) {
     }
 
     fn add_link_to_clippy(
-        clippy:    &GtkBox,
+        clippy: &GtkBox,
         items_box: &GtkBox,
-        items:     &Rc<RefCell<Vec<ClippyItem>>>,
-        master:    &Rc<RefCell<Option<Button>>>,
-        url:       &str,
+        items: &Rc<RefCell<Vec<ClippyItem>>>,
+        master: &Rc<RefCell<Option<Button>>>,
+        url: &str,
     ) {
         let url_owned = url.to_string();
 
@@ -1016,10 +1081,15 @@ fn coping_with(app: &Application) {
             let uri_provider = gtk4::gdk::ContentProvider::for_bytes("text/uri-list", &uri_bytes);
 
             let text_bytes = glib::Bytes::from(url_for_drag.as_bytes());
-            let text_provider = gtk4::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &text_bytes);
-            let text_plain   = gtk4::gdk::ContentProvider::for_bytes("text/plain", &text_bytes);
+            let text_provider =
+                gtk4::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &text_bytes);
+            let text_plain = gtk4::gdk::ContentProvider::for_bytes("text/plain", &text_bytes);
 
-            Some(gtk4::gdk::ContentProvider::new_union(&[text_plain, text_provider, uri_provider]))
+            Some(gtk4::gdk::ContentProvider::new_union(&[
+                text_plain,
+                text_provider,
+                uri_provider,
+            ]))
         });
 
         let btn_for_drag_begin = btn.clone();
@@ -1045,30 +1115,40 @@ fn coping_with(app: &Application) {
 
         let gesture_rm = gtk4::GestureClick::new();
         gesture_rm.set_button(3);
-        let btn_for_remove       = btn.clone();
-        let clippy_for_remove    = clippy.clone();
+        let btn_for_remove = btn.clone();
+        let clippy_for_remove = clippy.clone();
         let items_box_for_remove = items_box.clone();
-        let items_for_remove     = items.clone();
-        let master_for_remove    = master.clone();
+        let items_for_remove = items.clone();
+        let master_for_remove = master.clone();
         gesture_rm.connect_released(move |_, _, _, _| {
             items_box_for_remove.remove(&btn_for_remove);
-            items_for_remove.borrow_mut().retain(|it| it.btn != btn_for_remove);
-            sync_clippy_master(&clippy_for_remove, &items_box_for_remove, &items_for_remove, &master_for_remove);
+            items_for_remove
+                .borrow_mut()
+                .retain(|it| it.btn != btn_for_remove);
+            sync_clippy_master(
+                &clippy_for_remove,
+                &items_box_for_remove,
+                &items_for_remove,
+                &master_for_remove,
+            );
         });
         btn.add_controller(gesture_rm);
 
         items_box.append(&btn);
         clippy.set_visible(true);
-        items.borrow_mut().push(ClippyItem { btn, payload: ClippyPayload::Link { url: url_owned } });
+        items.borrow_mut().push(ClippyItem {
+            btn,
+            payload: ClippyPayload::Link { url: url_owned },
+        });
         sync_clippy_master(clippy, items_box, items, master);
     }
 
     fn add_text_to_clippy(
-        clippy:    &GtkBox,
+        clippy: &GtkBox,
         items_box: &GtkBox,
-        items:     &Rc<RefCell<Vec<ClippyItem>>>,
-        master:    &Rc<RefCell<Option<Button>>>,
-        text:      &str,
+        items: &Rc<RefCell<Vec<ClippyItem>>>,
+        master: &Rc<RefCell<Option<Button>>>,
+        text: &str,
     ) {
         let text_owned = text.to_string();
 
@@ -1110,9 +1190,13 @@ fn coping_with(app: &Application) {
         let text_for_drag = text_owned.clone();
         drag_src.connect_prepare(move |_src, _, _| {
             let bytes = glib::Bytes::from(text_for_drag.as_bytes());
-            let provider_utf8  = gtk4::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &bytes);
+            let provider_utf8 =
+                gtk4::gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &bytes);
             let provider_plain = gtk4::gdk::ContentProvider::for_bytes("text/plain", &bytes);
-            Some(gtk4::gdk::ContentProvider::new_union(&[provider_utf8, provider_plain]))
+            Some(gtk4::gdk::ContentProvider::new_union(&[
+                provider_utf8,
+                provider_plain,
+            ]))
         });
 
         let btn_for_drag_begin = btn.clone();
@@ -1138,30 +1222,40 @@ fn coping_with(app: &Application) {
 
         let gesture_rm = gtk4::GestureClick::new();
         gesture_rm.set_button(3);
-        let btn_for_remove       = btn.clone();
-        let clippy_for_remove    = clippy.clone();
+        let btn_for_remove = btn.clone();
+        let clippy_for_remove = clippy.clone();
         let items_box_for_remove = items_box.clone();
-        let items_for_remove     = items.clone();
-        let master_for_remove    = master.clone();
+        let items_for_remove = items.clone();
+        let master_for_remove = master.clone();
         gesture_rm.connect_released(move |_, _, _, _| {
             items_box_for_remove.remove(&btn_for_remove);
-            items_for_remove.borrow_mut().retain(|it| it.btn != btn_for_remove);
-            sync_clippy_master(&clippy_for_remove, &items_box_for_remove, &items_for_remove, &master_for_remove);
+            items_for_remove
+                .borrow_mut()
+                .retain(|it| it.btn != btn_for_remove);
+            sync_clippy_master(
+                &clippy_for_remove,
+                &items_box_for_remove,
+                &items_for_remove,
+                &master_for_remove,
+            );
         });
         btn.add_controller(gesture_rm);
 
         items_box.append(&btn);
         clippy.set_visible(true);
-        items.borrow_mut().push(ClippyItem { btn, payload: ClippyPayload::Text { text: text_owned } });
+        items.borrow_mut().push(ClippyItem {
+            btn,
+            payload: ClippyPayload::Text { text: text_owned },
+        });
         sync_clippy_master(clippy, items_box, items, master);
     }
 
     fn add_file_to_clippy(
-        clippy:    &GtkBox,
+        clippy: &GtkBox,
         items_box: &GtkBox,
-        items:     &Rc<RefCell<Vec<ClippyItem>>>,
-        master:    &Rc<RefCell<Option<Button>>>,
-        uri:       &str,
+        items: &Rc<RefCell<Vec<ClippyItem>>>,
+        master: &Rc<RefCell<Option<Button>>>,
+        uri: &str,
     ) {
         let path = if let Some(p) = uri.strip_prefix("file://") {
             let decoded = percent_decode(p);
@@ -1178,7 +1272,11 @@ fn coping_with(app: &Application) {
 
         let icon_name = icon_for_path(&path);
         let uri_owned = uri.to_string();
-        let mime      = if uri_owned.starts_with("file://") { Some(mime_for_path(&path)) } else { None };
+        let mime = if uri_owned.starts_with("file://") {
+            Some(mime_for_path(&path))
+        } else {
+            None
+        };
 
         let img = Image::new();
         img.set_icon_name(Some(&icon_name));
@@ -1223,13 +1321,13 @@ fn coping_with(app: &Application) {
                 None
             };
 
-            let uri_list  = format!("{}\r\n", uri_for_drag);
+            let uri_list = format!("{}\r\n", uri_for_drag);
             let uri_bytes = glib::Bytes::from(uri_list.as_bytes());
             let uri_provider = gtk4::gdk::ContentProvider::for_bytes("text/uri-list", &uri_bytes);
 
             let providers: Vec<gtk4::gdk::ContentProvider> = match mime_provider {
                 Some(mp) => vec![gfile_provider, mp, uri_provider],
-                None     => vec![gfile_provider, uri_provider],
+                None => vec![gfile_provider, uri_provider],
             };
 
             Some(gtk4::gdk::ContentProvider::new_union(&providers))
@@ -1249,7 +1347,7 @@ fn coping_with(app: &Application) {
                 gtk4::TextDirection::None,
                 gtk4::IconLookupFlags::empty(),
             );
-            src.set_icon(Some(&paintable), 24, 24 );
+            src.set_icon(Some(&paintable), 24, 24);
         });
 
         drag_src.connect_drag_end(move |_, _drag, _delete_data| {
@@ -1259,21 +1357,34 @@ fn coping_with(app: &Application) {
 
         let gesture = gtk4::GestureClick::new();
         gesture.set_button(3);
-        let btn_for_remove       = btn.clone();
-        let clippy_for_remove    = clippy.clone();
+        let btn_for_remove = btn.clone();
+        let clippy_for_remove = clippy.clone();
         let items_box_for_remove = items_box.clone();
-        let items_for_remove     = items.clone();
-        let master_for_remove    = master.clone();
+        let items_for_remove = items.clone();
+        let master_for_remove = master.clone();
         gesture.connect_released(move |_, _, _, _| {
             items_box_for_remove.remove(&btn_for_remove);
-            items_for_remove.borrow_mut().retain(|it| it.btn != btn_for_remove);
-            sync_clippy_master(&clippy_for_remove, &items_box_for_remove, &items_for_remove, &master_for_remove);
+            items_for_remove
+                .borrow_mut()
+                .retain(|it| it.btn != btn_for_remove);
+            sync_clippy_master(
+                &clippy_for_remove,
+                &items_box_for_remove,
+                &items_for_remove,
+                &master_for_remove,
+            );
         });
         btn.add_controller(gesture);
 
         items_box.append(&btn);
         clippy.set_visible(true);
-        items.borrow_mut().push(ClippyItem { btn, payload: ClippyPayload::File { uri: uri_owned, mime } });
+        items.borrow_mut().push(ClippyItem {
+            btn,
+            payload: ClippyPayload::File {
+                uri: uri_owned,
+                mime,
+            },
+        });
         sync_clippy_master(clippy, items_box, items, master);
     }
 
@@ -1283,15 +1394,21 @@ fn coping_with(app: &Application) {
             .build();
         drop_target.set_types(&[gtk4::gio::File::static_type(), glib::Type::STRING]);
 
-        let clippy_drop     = clippy.clone();
-        let items_box_drop  = clippy_row.clone();
-        let items_drop      = clippy_items.clone();
-        let master_drop     = clippy_master.clone();
+        let clippy_drop = clippy.clone();
+        let items_box_drop = clippy_row.clone();
+        let items_drop = clippy_items.clone();
+        let master_drop = clippy_master.clone();
         drop_target.connect_drop(move |_, value, _, _| {
             if let Ok(file) = value.get::<gtk4::gio::File>() {
                 let uri = file.uri().to_string();
                 if !uri.is_empty() {
-                    add_file_to_clippy(&clippy_drop, &items_box_drop, &items_drop, &master_drop, &uri);
+                    add_file_to_clippy(
+                        &clippy_drop,
+                        &items_box_drop,
+                        &items_drop,
+                        &master_drop,
+                        &uri,
+                    );
                 } else {
                     clippy_drop.add_css_class("nooclip");
                 }
@@ -1306,13 +1423,14 @@ fn coping_with(app: &Application) {
                     .filter(|s| !s.is_empty())
                     .collect();
 
-                let all_uris = !tokens.is_empty() && tokens.iter().all(|t| {
-                    t.starts_with("file://")
-                        || t.starts_with("http://")
-                        || t.starts_with("https://")
-                        || t.starts_with("ftp://")
-                        || t.starts_with('/')
-                });
+                let all_uris = !tokens.is_empty()
+                    && tokens.iter().all(|t| {
+                        t.starts_with("file://")
+                            || t.starts_with("http://")
+                            || t.starts_with("https://")
+                            || t.starts_with("ftp://")
+                            || t.starts_with('/')
+                    });
 
                 if all_uris {
                     for token in &tokens {
@@ -1322,17 +1440,35 @@ fn coping_with(app: &Application) {
                             } else {
                                 token.to_string()
                             };
-                            add_file_to_clippy(&clippy_drop, &items_box_drop, &items_drop, &master_drop, &normalized);
+                            add_file_to_clippy(
+                                &clippy_drop,
+                                &items_box_drop,
+                                &items_drop,
+                                &master_drop,
+                                &normalized,
+                            );
                         } else if token.starts_with("http://")
                             || token.starts_with("https://")
                             || token.starts_with("ftp://")
                         {
-                            add_link_to_clippy(&clippy_drop, &items_box_drop, &items_drop, &master_drop, token);
+                            add_link_to_clippy(
+                                &clippy_drop,
+                                &items_box_drop,
+                                &items_drop,
+                                &master_drop,
+                                token,
+                            );
                         }
                         handled = true;
                     }
                 } else if !text.trim().is_empty() {
-                    add_text_to_clippy(&clippy_drop, &items_box_drop, &items_drop, &master_drop, text.trim());
+                    add_text_to_clippy(
+                        &clippy_drop,
+                        &items_box_drop,
+                        &items_drop,
+                        &master_drop,
+                        text.trim(),
+                    );
                     handled = true;
                 }
 
@@ -1370,11 +1506,11 @@ fn coping_with(app: &Application) {
             .build();
         drop_bin.set_types(&[gtk4::gio::File::static_type(), glib::Type::STRING]);
 
-        let clippy_b    = clippy.clone();
+        let clippy_b = clippy.clone();
         let items_box_b = clippy_row.clone();
-        let items_b     = clippy_items.clone();
-        let master_b    = clippy_master.clone();
-        let bin_b       = clippy_bin.clone();
+        let items_b = clippy_items.clone();
+        let master_b = clippy_master.clone();
+        let bin_b = clippy_bin.clone();
         drop_bin.connect_drop(move |_, _value, _, _| {
             let dragged = CLIPPY_DRAG.with(|d| std::mem::take(&mut *d.borrow_mut()));
             if dragged.is_empty() {
@@ -1487,7 +1623,14 @@ fn coping_with(app: &Application) {
     noti_panel_window.present();
 
     notifications::connect_notifications_to_dock(
-        rx, &time_capsule, &time_window, &noti_panel_window, &cos_logo, &cos, &badge, &badge_head,
+        rx,
+        &time_capsule,
+        &time_window,
+        &noti_panel_window,
+        &cos_logo,
+        &cos,
+        &badge,
+        &badge_head,
         &noti_boxy_inner_notifications_all,
     );
     osd::connect_osd_to_dock(&osd, &osd_revealer, &osd_capsule, &osd_window, &lbl);
@@ -1526,8 +1669,8 @@ fn coping_with(app: &Application) {
         *git_win.borrow_mut() = Some(spawn_git_widget(shellout_monitor.as_ref()));
     }
 
-    let probe_rx     = spawn_probe_watcher(probe_path.to_string(), Duration::from_secs(5));
-    let probe_rx     = Rc::new(RefCell::new(probe_rx));
+    let probe_rx = spawn_probe_watcher(probe_path.to_string(), Duration::from_secs(5));
+    let probe_rx = Rc::new(RefCell::new(probe_rx));
     let active_cal_c = active_cal.clone();
     let active_sys_c = active_sys.clone();
     let active_bat_c = active_bat.clone();
@@ -1544,7 +1687,9 @@ fn coping_with(app: &Application) {
                 *active_cal_c.borrow_mut() = true;
             } else if !cfg.cal && cal_active {
                 let maybe = cal_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_cal_c.borrow_mut() = false;
             }
 
@@ -1554,7 +1699,9 @@ fn coping_with(app: &Application) {
                 *active_sys_c.borrow_mut() = true;
             } else if !cfg.sys && sys_active {
                 let maybe = sys_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_sys_c.borrow_mut() = false;
             }
 
@@ -1564,7 +1711,9 @@ fn coping_with(app: &Application) {
                 *active_bat_c.borrow_mut() = true;
             } else if !cfg.bat && bat_active {
                 let maybe = bat_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_bat_c.borrow_mut() = false;
             }
 
@@ -1574,7 +1723,9 @@ fn coping_with(app: &Application) {
                 *active_stick_c.borrow_mut() = true;
             } else if !cfg.stick && stick_active {
                 let maybe = stick_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_stick_c.borrow_mut() = false;
             }
 
@@ -1584,7 +1735,9 @@ fn coping_with(app: &Application) {
                 *active_appd_c.borrow_mut() = true;
             } else if !cfg.appd && appd_active {
                 let maybe = appd_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_appd_c.borrow_mut() = false;
             }
 
@@ -1594,22 +1747,24 @@ fn coping_with(app: &Application) {
                 *active_git_c.borrow_mut() = true;
             } else if !cfg.git && git_active {
                 let maybe = git_win.borrow_mut().take();
-                if let Some(w) = maybe { kill(&w); }
+                if let Some(w) = maybe {
+                    kill(&w);
+                }
                 *active_git_c.borrow_mut() = false;
             }
         }
         glib::ControlFlow::Continue
     });
 
-    let records:             Rc<RefCell<Vec<WindowRecord>>> = Rc::new(RefCell::new(vec![]));
-    let focused_before_hide: Rc<RefCell<Option<u64>>>       = Rc::new(RefCell::new(None));
+    let records: Rc<RefCell<Vec<WindowRecord>>> = Rc::new(RefCell::new(vec![]));
+    let focused_before_hide: Rc<RefCell<Option<u64>>> = Rc::new(RefCell::new(None));
 
     let hide_bus = HideBus::spawn();
 
-    let records_clone  = records.clone();
+    let records_clone = records.clone();
     let hide_bus_clone = hide_bus.clone();
     // let timendate_clone = timendate.clone(); this is for focus time mode
-    let focused_clone  = focused_before_hide.clone();
+    let focused_clone = focused_before_hide.clone();
 
     let show = Image::from_file("/var/lib/cynager/icons/min.svg");
     show.set_icon_size(gtk4::IconSize::Normal);
@@ -1625,7 +1780,6 @@ fn coping_with(app: &Application) {
         let hiding = hide_bus_clone.get();
 
         if let Some(f_id) = get_focused_window_id() {
-
             if !hiding {
                 let wins = get_windows();
                 *focused_clone.borrow_mut() = Some(f_id);
@@ -1660,7 +1814,6 @@ fn coping_with(app: &Application) {
                     let _ = pending;
                     pending = pending.saturating_sub(1);
                 }
-
             } else {
                 let wins = records_clone.borrow().clone();
                 let screen = get_focused_output_size().unwrap_or((1920.0, 1080.0));
@@ -1668,12 +1821,12 @@ fn coping_with(app: &Application) {
                 for w in &wins {
                     let target = match w.workspace_id {
                         Some(id) => WorkspaceReferenceArg::Id(id),
-                        None     => WorkspaceReferenceArg::Index(1),
+                        None => WorkspaceReferenceArg::Index(1),
                     };
                     send_action(Action::MoveWindowToWorkspace {
                         window_id: Some(w.id),
                         reference: target,
-                        focus:     false,
+                        focus: false,
                     });
                 }
 
@@ -1701,16 +1854,16 @@ fn coping_with(app: &Application) {
                 }
 
                 for w in wins.iter().filter(|w| w.is_floating) {
-                    let orig_x   = w.float_x.unwrap_or(screen.0 * 0.25);
-                    let orig_y   = w.float_y.unwrap_or(screen.1 * 0.25);
+                    let orig_x = w.float_x.unwrap_or(screen.0 * 0.25);
+                    let orig_y = w.float_y.unwrap_or(screen.1 * 0.25);
                     let corner_x = w.corner_x.unwrap_or(orig_x);
                     let corner_y = w.corner_y.unwrap_or(orig_y);
 
                     let wid = w.id;
                     send_action(Action::MoveFloatingWindow {
                         id: Some(wid),
-                        x:  PositionChange::SetFixed(corner_x),
-                        y:  PositionChange::SetFixed(corner_y),
+                        x: PositionChange::SetFixed(corner_x),
+                        y: PositionChange::SetFixed(corner_y),
                     });
                     animate_float_window(wid, corner_x, corner_y, orig_x, orig_y, || {});
                 }
@@ -1757,8 +1910,8 @@ fn ensure_writable(path: &str) -> Result<(), String> {
     }
 
     if let Some(parent) = path_obj.parent() {
-        let c_parent = CString::new(parent.to_string_lossy().to_string())
-            .map_err(|e| e.to_string())?;
+        let c_parent =
+            CString::new(parent.to_string_lossy().to_string()).map_err(|e| e.to_string())?;
         let dir_writable = unsafe { libc::access(c_parent.as_ptr(), libc::W_OK) == 0 };
         if !dir_writable {
             return Err(format!(

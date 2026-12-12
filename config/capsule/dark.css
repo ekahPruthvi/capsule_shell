@@ -17,7 +17,7 @@
     padding: 8px;
     border-radius: 20px;
     border: none;
-    background-image: 
+    background-image:
         radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0), transparent 20%),
         radial-gradient(circle at center, rgba(135, 206, 250, 0) 0%, rgba(30, 144, 255, 0) 30%, transparent 70%),
         radial-gradient(circle at center, rgba(0, 0, 139, 0) 0%, rgba(0, 0, 0, 0) 100%);
@@ -27,7 +27,7 @@
 }
 
 .cosIcon:hover {
-    background-image: 
+    background-image:
         radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.8) 0%, transparent 20%),
         radial-gradient(circle at center, #87cefa 0%, #1e90ff 30%, transparent 70%);
         /* radial-gradient(circle at center, #002fff 0%, #002fff 100%); */
@@ -43,10 +43,10 @@
 }
 
 @keyframes orb-pulse {
-    0%, 100% { 
+    0%, 100% {
         transform: scale(0.9);
     }
-    50% { 
+    50% {
         transform: scale(1);
     }
 }
@@ -96,10 +96,10 @@
 
 .tNa {
     all: unset;
-    padding: 0px 20px 0px 20px; 
+    padding: 0px 20px 0px 20px;
     background-color: rgba(255, 255, 255, 0.056);
     /* border: 2px solid transparent;
-    background-image: linear-gradient(rgb(43, 43, 43), rgb(43, 43, 43)), 
+    background-image: linear-gradient(rgb(43, 43, 43), rgb(43, 43, 43)),
                         linear-gradient(0deg, black, rgba(110, 110, 110, 0.33));
     background-origin: border-box;
     background-clip: padding-box, border-box; */
@@ -114,9 +114,9 @@
 /* .tNa:hover {
     background-color: rgba(255, 255, 255, 0.155);
     background-image: linear-gradient(
-        120deg, 
-        rgba(255, 255, 255, 0) 30%, 
-        rgba(0, 0, 0, 0.143) 50%, 
+        120deg,
+        rgba(255, 255, 255, 0) 30%,
+        rgba(0, 0, 0, 0.143) 50%,
         rgba(255, 255, 255, 0) 70%
     );
     background-size: 200% 100%;
@@ -246,32 +246,32 @@
     min-height: 10px;
     transition: min-width 150ms ease;
 }
-.osd-volume { 
+.osd-volume {
     background: white;
     border-radius: 10px;
     min-height: 2px;
-    box-shadow: 0 0 12px rgba(255, 255, 255, 0.6), 
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.6),
               0 0 4px rgba(255, 255, 255, 0.8);
 }
-.osd-muted { 
+.osd-muted {
     background: rgb(255, 82, 82);
     border-radius: 10px;
     min-height: 2px;
-    box-shadow: 0 0 12px rgba(255, 82, 82, 0.6), 
+    box-shadow: 0 0 12px rgba(255, 82, 82, 0.6),
               0 0 4px rgba(255, 82, 82, 0.8);
 }
-.osd-mic { 
+.osd-mic {
     background: rgb(163, 255, 82);
     border-radius: 10px;
     min-height: 2px;
-    box-shadow: 0 0 12px rgba(163, 255, 82, 0.6), 
+    box-shadow: 0 0 12px rgba(163, 255, 82, 0.6),
               0 0 4px rgba(163, 255, 82, 0.8);
 }
-.osd-brightness { 
+.osd-brightness {
     background: rgb(255, 229, 82);
     border-radius: 10px;
     min-height: 2px;
-    box-shadow: 0 0 12px rgba(255, 229, 82, 0.6), 
+    box-shadow: 0 0 12px rgba(255, 229, 82, 0.6),
               0 0 4px rgba(255, 229, 82, 0.8);
 }
 
@@ -382,7 +382,7 @@
 .notiScroller scrollbar {
     all: unset;
     background-color: rgba(0, 0, 0, 0.294);
-    min-width: 8px; 
+    min-width: 8px;
     min-height: 8px;
     border-radius: 50px 50px 0 0;
     margin-left: 100px;
@@ -521,7 +521,7 @@ scrollbar {
 
 .dragHandlestick {
     background-color: transparent;
-} 
+}
 
 .dragHandleM {
     padding: 6px;
@@ -618,12 +618,12 @@ calendar.view > grid > label:selected {
 }
 
 /* .batring {
-    
+
     border: 1px solid rgba(112, 112, 112, 0.274);
 } */
 
 .clippyBin { background: transparent; border-radius: 999px; opacity: 0.2;}
-.clippyBin.binHover { 
+.clippyBin.binHover {
     background-color: crimson;
     color: #ffffff;
     font-size: 16px;
@@ -633,7 +633,7 @@ calendar.view > grid > label:selected {
     border-radius: 8px;
     outline: none;
     transition: all 0.1s ease-in-out;
-    box-shadow: 0 0 0 rgba(255, 77, 77, 0); 
+    box-shadow: 0 0 0 rgba(255, 77, 77, 0);
 }
 
 .outerBat {
@@ -748,7 +748,7 @@ calendar.view > grid > label:selected {
 
 /* .notPlaying {
     --s: 60px;
-  --c1: #180a22;    
+  --c1: #180a22;
   --c2: #5b42f3;
   --_g: radial-gradient(
     25% 25% at 25% 25%,
@@ -786,20 +786,20 @@ calendar.view > grid > label:selected {
 
 .mediaBtn {
     all: unset;
-    
+
     min-width: 64px;
     min-height: 74px;
     border-radius: 50%;
     padding: 1px;
-    
+
     background-color: rgba(0, 0, 0, 0.856);
     opacity: 0;
-    
-    /* box-shadow: 
+
+    /* box-shadow:
         0 4px 6px rgba(0, 0, 0, 0.3),
         inset 0 1px 1px rgba(255, 255, 255, 0.1); */
-        
-    transition: 
+
+    transition:
         transform 100ms ease;
 }
 
@@ -808,7 +808,7 @@ calendar.view > grid > label:selected {
 }
 
 .mediaBtn:active {
-    box-shadow: 
+    box-shadow:
         0 1px 2px rgba(0, 0, 0, 0.5),
         inset 0 3px 5px rgba(0, 0, 0, 0.6);
     transform: translateY(1px);
@@ -816,7 +816,7 @@ calendar.view > grid > label:selected {
 
 .albumArtspinn {
     animation: spin 3s linear infinite;
-    transform-origin: center; 
+    transform-origin: center;
 }
 
 @keyframes spin {
@@ -845,13 +845,13 @@ calendar.view > grid > label:selected {
     background-color: transparent;
 }
 
-.ssdDragGhost { 
+.ssdDragGhost {
     background-color: alpha(rgb(0, 0, 0), 0.35);
-    border: 2px dashed rgba(255, 255, 255, 0.133); 
-    border-radius: 15px; 
+    border: 2px dashed rgba(255, 255, 255, 0.133);
+    border-radius: 15px;
 }
 
-.ssdCard { 
+.ssdCard {
     background-color: alpha(rgb(0, 0, 0), 0.35); border-radius: 15px; border: 1px solid alpha(white, 0.15); }
 .ssdCardRestore { min-width: 22px; min-height: 22px; padding: 0; margin: 4px; border-radius: 8px; }
 .ssdDragGhostCard { border: 1px solid alpha(white, 0.15); }
@@ -868,7 +868,7 @@ calendar.view > grid > label:selected {
 
 .ssdBtn:active {
     transform: scale(0.9);
-} 
+}
 
 .ssdClose, .ssdMin, .ssdFloat {
     background-color: transparent;
@@ -927,7 +927,7 @@ calendar.view > grid > label:selected {
 }
 
 .batBtn:active {
-    animation: jigglhehe 1s 1 linear;    
+    animation: jigglhehe 1s 1 linear;
 }
 
 .ctrlBtnL {
@@ -936,7 +936,7 @@ calendar.view > grid > label:selected {
     padding: 10px 20px 10px 10px;
     border-radius: 52px;
     border: 1px solid transparent;
-    background-image: 
+    background-image:
         linear-gradient(rgb(33, 33, 33), rgb(33, 33, 33)),
         linear-gradient(0deg, rgb(0, 0, 0), rgba(255, 255, 255, 0.255));
     background-origin: border-box;
@@ -951,7 +951,7 @@ calendar.view > grid > label:selected {
     padding: 10px;
     border-radius: 20px;
     background-color: #f6f2f20b;
-    transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1); 
+    transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .appTile:hover {
@@ -1054,7 +1054,7 @@ scale slider:active {
     padding: 10px;
     border-radius: 25px;
     border: 1px solid transparent;
-    background-image: 
+    background-image:
         linear-gradient(rgb(33, 33, 33),rgb(33, 33, 33)),
         linear-gradient(0deg, rgb(0, 0, 0), rgba(255, 255, 255, 0.255));
     background-origin: border-box;
@@ -1267,15 +1267,15 @@ scale slider:active {
     padding: 10px;
 }
 
-.netListScroll{
+.noscroller{
     all: unset;
     border-radius: 10px;
     /* background-color: rgba(255, 255, 255, 0.027); */
 }
 
-.netListScroll scrollbar,
-.netListScroll scrollbar > range > trough,
-.netListScroll scrollbar > range > trough > slider {
+.noscroller scrollbar,
+.noscroller scrollbar > range > trough,
+.noscroller scrollbar > range > trough > slider {
     opacity: 0;
     min-width: 0;
     min-height: 0;
@@ -1352,12 +1352,12 @@ stackswitcher button {
     border-radius: 50px;
     padding: 10px;
     background-color: transparent;
-    
-    transition: background-color 200ms ease-in-out, 
-                color 200ms ease-in-out, 
+
+    transition: background-color 200ms ease-in-out,
+                color 200ms ease-in-out,
                 transform 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
- 
+
 stackswitcher button:checked {
     background-color: #ffffff0d;
     color: #eceff4;
@@ -1371,7 +1371,7 @@ stackswitcher button:active {
 }
 
 .spinning {
-    animation: spin 2s infinite linear; 
+    animation: spin 2s infinite linear;
 }
 
 @keyframes spin {
@@ -1384,7 +1384,7 @@ stackswitcher button:active {
 }
 
 .errWidget {
-    animation: err 1s forwards ease-in-out; 
+    animation: err 1s forwards ease-in-out;
 }
 
 @keyframes err {
@@ -1403,7 +1403,7 @@ stackswitcher button:active {
 }
 
 .okWidget {
-    animation: okk 0.2s forwards ease-in-out; 
+    animation: okk 0.2s forwards ease-in-out;
 }
 
 @keyframes okk {
@@ -1552,7 +1552,7 @@ switch:disabled > slider {
         transform: translateY(-200px);
     }
     50% {
-        transform: translateY(10px); 
+        transform: translateY(10px);
     }
     80% {
         transform: translateY(-5px);
@@ -1585,12 +1585,12 @@ switch:disabled > slider {
     color: transparent;
 }
 
-.netListScroll slider {
+.noscroller slider {
     background-color: transparent;
     border: 2px solid transparent;
 }
 
-.netListScroll slider:hover {
+.noscroller slider:hover {
     background-color: transparent;
 }
 
@@ -1602,8 +1602,8 @@ switch:disabled > slider {
 }
 
 .spinner {
-  border-radius: 50px; 
-  animation: spin 0.3s linear infinite; 
+  border-radius: 50px;
+  animation: spin 0.3s linear infinite;
 }
 
 @keyframes spin {
@@ -1630,7 +1630,7 @@ switch:disabled > slider {
 
 .ssdSideBar:hover {
     background-image: linear-gradient(135deg, transparent 50%, #007bff 50%);
-    border: none; 
+    border: none;
 }
 
 .ssdSideBar:active {

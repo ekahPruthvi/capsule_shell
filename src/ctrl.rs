@@ -1,38 +1,30 @@
-use gtk4::{
-    Application, ApplicationWindow, Label, Box as GtkBox, Button, Orientation, prelude::*,
-    DrawingArea, gdk_pixbuf::Pixbuf, Image, EventControllerScroll, EventControllerScrollFlags,
-    Switch,
-};
 use gtk4::glib;
-use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use std::{
-    time::Duration, 
-    cell::RefCell,
-    cell::Cell,
-    rc::Rc,
-    collections::HashMap,
-    fs::File,
+use gtk4::{
+    Application, ApplicationWindow, Box as GtkBox, Button, DrawingArea, EventControllerScroll,
+    EventControllerScrollFlags, Image, Label, Orientation, Switch, gdk_pixbuf::Pixbuf, prelude::*,
 };
-use std::io::{BufRead, BufReader, Write, BufWriter};
-use std::sync::{Arc, Mutex};
+use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
+use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, Mutex};
+use std::{cell::Cell, cell::RefCell, collections::HashMap, fs::File, rc::Rc, time::Duration};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum NetworkState {
-    WifiConnected(String),       
-    EthernetConnected(String),   
-    NoInternet,                 
+    WifiConnected(String),
+    EthernetConnected(String),
+    NoInternet,
     Disconnected,
     WifiOff,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundState {
-    pub volume:     u32,
-    pub muted:      bool,
-    pub sink:       String,
+    pub volume: u32,
+    pub muted: bool,
+    pub sink: String,
     pub mic_volume: u32,
-    pub mic_muted:  bool,
+    pub mic_muted: bool,
 }
 
 fn get_volume_and_mute(target: &str) -> (u32, bool) {
@@ -65,7 +57,9 @@ fn get_sound_state() -> SoundState {
         .ok()
         .and_then(|o| {
             let raw = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if raw.is_empty() { return None; }
+            if raw.is_empty() {
+                return None;
+            }
 
             let list = std::process::Command::new("pactl")
                 .args(["list", "sinks"])
@@ -73,7 +67,7 @@ fn get_sound_state() -> SoundState {
                 .ok()?;
             let list_text = String::from_utf8_lossy(&list.stdout).to_string();
 
-            let mut in_sink  = false;
+            let mut in_sink = false;
             let mut desc: Option<String> = None;
             for line in list_text.lines() {
                 let trimmed = line.trim();
@@ -91,7 +85,13 @@ fn get_sound_state() -> SoundState {
         })
         .unwrap_or_else(|| "Unknown Output".to_string());
 
-    SoundState { volume, muted, sink, mic_volume, mic_muted }
+    SoundState {
+        volume,
+        muted,
+        sink,
+        mic_volume,
+        mic_muted,
+    }
 }
 
 fn sound_icon(state: &SoundState) -> &'static str {
@@ -150,13 +150,14 @@ fn spawn_pactl_event_pump(keywords: &'static [&'static str]) -> std::sync::mpsc:
     evt_rx
 }
 
-fn wait_for_event_batch(evt_rx: &std::sync::mpsc::Receiver<()>, fallback: Duration, debounce: Duration) {
+fn wait_for_event_batch(
+    evt_rx: &std::sync::mpsc::Receiver<()>,
+    fallback: Duration,
+    debounce: Duration,
+) {
     match evt_rx.recv_timeout(fallback) {
-        Ok(()) => {
-            while evt_rx.recv_timeout(debounce).is_ok() {}
-        }
-        Err(_) => {
-        }
+        Ok(()) => while evt_rx.recv_timeout(debounce).is_ok() {},
+        Err(_) => {}
     }
 }
 
@@ -166,14 +167,18 @@ pub fn spawn_sound_watcher(fallback_interval: Duration) -> std::sync::mpsc::Rece
 
     std::thread::spawn(move || {
         let mut last = get_sound_state();
-        if tx.send(last.clone()).is_err() { return; }
+        if tx.send(last.clone()).is_err() {
+            return;
+        }
 
         loop {
             wait_for_event_batch(&evt_rx, fallback_interval, Duration::from_millis(40));
 
             let state = get_sound_state();
             if state != last {
-                if tx.send(state.clone()).is_err() { break; }
+                if tx.send(state.clone()).is_err() {
+                    break;
+                }
                 last = state;
             }
         }
@@ -181,25 +186,24 @@ pub fn spawn_sound_watcher(fallback_interval: Duration) -> std::sync::mpsc::Rece
     rx
 }
 
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutputDevice {
-    pub id:         String,  
-    pub label:      String,  
-    pub volume:     u32,
-    pub muted:      bool,
+    pub id: String,
+    pub label: String,
+    pub volume: u32,
+    pub muted: bool,
     pub is_default: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppPlayback {
-    pub id:        String,      
-    pub label:     String,       
-    pub volume:    u32,
-    pub muted:     bool,
+    pub id: String,
+    pub label: String,
+    pub volume: u32,
+    pub muted: bool,
     pub icon_name: String,
-    pub binary:    Option<String>,
-    pub app_id:    Option<String>,
+    pub binary: Option<String>,
+    pub app_id: Option<String>,
 }
 
 fn parse_pactl_volume_pct(line: &str) -> u32 {
@@ -218,9 +222,9 @@ fn parse_pactl_volume_pct(line: &str) -> u32 {
 
 #[derive(Default)]
 struct SinkAcc {
-    name:  String,
-    desc:  String,
-    vol:   u32,
+    name: String,
+    desc: String,
+    vol: u32,
     muted: bool,
 }
 
@@ -228,7 +232,11 @@ fn finish_sink(acc: SinkAcc, default_sink: &str, devices: &mut Vec<OutputDevice>
     if acc.name.is_empty() {
         return;
     }
-    let label = if acc.desc.is_empty() { acc.name.clone() } else { acc.desc };
+    let label = if acc.desc.is_empty() {
+        acc.name.clone()
+    } else {
+        acc.desc
+    };
     devices.push(OutputDevice {
         is_default: acc.name == default_sink,
         id: acc.name,
@@ -246,7 +254,10 @@ fn get_output_devices() -> Vec<OutputDevice> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
 
-    let out = match std::process::Command::new("pactl").args(["list", "sinks"]).output() {
+    let out = match std::process::Command::new("pactl")
+        .args(["list", "sinks"])
+        .output()
+    {
         Ok(o) => o,
         Err(_) => return vec![],
     };
@@ -284,25 +295,33 @@ fn get_output_devices() -> Vec<OutputDevice> {
 
 #[derive(Default)]
 struct AppAcc {
-    id:         String,
-    vol:        u32,
-    muted:      bool,
-    app_name:   Option<String>,
+    id: String,
+    vol: u32,
+    muted: bool,
+    app_name: Option<String>,
     media_name: Option<String>,
-    icon_name:  Option<String>,
-    binary:     Option<String>,
-    app_id:     Option<String>,
+    icon_name: Option<String>,
+    binary: Option<String>,
+    app_id: Option<String>,
 }
 
 fn finish_app(acc: AppAcc, apps: &mut Vec<AppPlayback>) {
     if acc.id.is_empty() {
         return;
     }
-    let label = acc.app_name.clone()
+    let label = acc
+        .app_name
+        .clone()
         .or_else(|| acc.media_name.clone())
         .unwrap_or_else(|| format!("Stream {}", acc.id));
-    let icon = acc.icon_name.clone()
-        .or_else(|| acc.app_name.as_ref().map(|n| n.to_lowercase().replace(' ', "-")))
+    let icon = acc
+        .icon_name
+        .clone()
+        .or_else(|| {
+            acc.app_name
+                .as_ref()
+                .map(|n| n.to_lowercase().replace(' ', "-"))
+        })
         .unwrap_or_else(|| "audio-x-generic-symbolic".to_string());
     apps.push(AppPlayback {
         id: acc.id,
@@ -316,7 +335,10 @@ fn finish_app(acc: AppAcc, apps: &mut Vec<AppPlayback>) {
 }
 
 fn get_app_playbacks() -> Vec<AppPlayback> {
-    let out = match std::process::Command::new("pactl").args(["list", "sink-inputs"]).output() {
+    let out = match std::process::Command::new("pactl")
+        .args(["list", "sink-inputs"])
+        .output()
+    {
         Ok(o) => o,
         Err(_) => return vec![],
     };
@@ -330,7 +352,10 @@ fn get_app_playbacks() -> Vec<AppPlayback> {
             if let Some(acc) = cur.take() {
                 finish_app(acc, &mut apps);
             }
-            cur = Some(AppAcc { id: rest.trim().to_string(), ..Default::default() });
+            cur = Some(AppAcc {
+                id: rest.trim().to_string(),
+                ..Default::default()
+            });
             continue;
         }
         let Some(acc) = cur.as_mut() else { continue };
@@ -398,14 +423,18 @@ pub fn spawn_sound_devices_watcher(
 
     std::thread::spawn(move || {
         let mut last = (get_output_devices(), get_app_playbacks());
-        if tx.send(last.clone()).is_err() { return; }
+        if tx.send(last.clone()).is_err() {
+            return;
+        }
 
         loop {
             wait_for_event_batch(&evt_rx, fallback_interval, Duration::from_millis(40));
 
             let fresh = (get_output_devices(), get_app_playbacks());
             if fresh != last {
-                if tx.send(fresh.clone()).is_err() { break; }
+                if tx.send(fresh.clone()).is_err() {
+                    break;
+                }
                 last = fresh;
             }
         }
@@ -414,34 +443,34 @@ pub fn spawn_sound_devices_watcher(
 }
 
 struct OutputRowHandles {
-    row:           gtk4::ListBoxRow,
-    value_lbl:     Label,
-    name_lbl:      Label,
-    volume:        Rc<Cell<u32>>,
-    radio:         Option<gtk4::CheckButton>,
+    row: gtk4::ListBoxRow,
+    value_lbl: Label,
+    name_lbl: Label,
+    volume: Rc<Cell<u32>>,
+    radio: Option<gtk4::CheckButton>,
     radio_handler: Option<glib::SignalHandlerId>,
 }
 
 #[derive(Clone)]
 struct RadioConfig {
     group_leader: Rc<RefCell<Option<gtk4::CheckButton>>>,
-    on_select:    Rc<dyn Fn(&str)>,
+    on_select: Rc<dyn Fn(&str)>,
 }
 
 struct AppTileHandles {
-    row:       gtk4::ListBoxRow,
+    row: gtk4::ListBoxRow,
     value_lbl: Label,
-    name_lbl:  Label,
-    volume:    Rc<Cell<u32>>,
-    media:     Rc<MediaControls>,
+    name_lbl: Label,
+    volume: Rc<Cell<u32>>,
+    media: Rc<MediaControls>,
 }
 
 // ---------- per-app media controls (MPRIS via playerctl) ----------
 
 struct MediaControls {
-    root:     GtkBox,
+    root: GtkBox,
     play_btn: Button,
-    binary:   Option<String>,
+    binary: Option<String>,
 }
 
 fn media_norm(s: &str) -> String {
@@ -451,9 +480,14 @@ fn media_norm(s: &str) -> String {
 /// Finds the MPRIS player that belongs to a sink-input, matching by the
 /// application's name / process binary (e.g. "Firefox" -> "firefox.instance123").
 fn find_mpris_player(app_label: &str, binary: Option<&str>) -> Option<String> {
-    let out = std::process::Command::new("playerctl").arg("-l").output().ok()?;
+    let out = std::process::Command::new("playerctl")
+        .arg("-l")
+        .output()
+        .ok()?;
     let mut keys = vec![media_norm(app_label)];
-    if let Some(b) = binary { keys.push(media_norm(b)); }
+    if let Some(b) = binary {
+        keys.push(media_norm(b));
+    }
     keys.retain(|k| !k.is_empty());
 
     String::from_utf8_lossy(&out.stdout)
@@ -463,7 +497,9 @@ fn find_mpris_player(app_label: &str, binary: Option<&str>) -> Option<String> {
         .find(|player| {
             let base = media_norm(player.split(".instance").next().unwrap_or(player));
             !base.is_empty()
-                && keys.iter().any(|k| base.contains(k.as_str()) || k.contains(base.as_str()))
+                && keys
+                    .iter()
+                    .any(|k| base.contains(k.as_str()) || k.contains(base.as_str()))
         })
 }
 
@@ -478,11 +514,7 @@ fn mpris_is_playing(player: &str) -> bool {
 /// Optionally runs a playerctl action (play-pause / next / previous) for the
 /// app's player, then updates the controls: hidden if the app has no MPRIS
 /// player, otherwise visible with the play/pause icon matching its state.
-fn media_sync(
-    ctl:    &Rc<MediaControls>,
-    label:  String,
-    action: Option<&'static str>,
-) {
+fn media_sync(ctl: &Rc<MediaControls>, label: String, action: Option<&'static str>) {
     let (tx, rx) = std::sync::mpsc::channel::<Option<bool>>();
     let binary = ctl.binary.clone();
     std::thread::spawn(move || {
@@ -509,7 +541,9 @@ fn media_sync(
                 for _ in 0..10 {
                     std::thread::sleep(Duration::from_millis(250));
                     now = mpris_is_playing(&player);
-                    if act != "play-pause" || now != before { break; }
+                    if act != "play-pause" || now != before {
+                        break;
+                    }
                 }
                 let _ = tx.send(Some(now));
             }
@@ -540,12 +574,12 @@ fn media_sync(
 }
 
 struct SelSliderCtl {
-    root:       GtkBox,
-    scale:      gtk4::Scale,
-    handler:    glib::SignalHandlerId,
-    name_lbl:   Label,
-    value_lbl:  Label,
-    selected:   Rc<RefCell<Option<String>>>,
+    root: GtkBox,
+    scale: gtk4::Scale,
+    handler: glib::SignalHandlerId,
+    name_lbl: Label,
+    value_lbl: Label,
+    selected: Rc<RefCell<Option<String>>>,
     last_touch: Rc<Cell<std::time::Instant>>,
     empty_text: &'static str,
 }
@@ -585,11 +619,11 @@ impl SelSliderCtl {
 }
 
 fn build_output_row(
-    id:         String,
+    id: String,
     label_text: String,
-    volume:     u32,
+    volume: u32,
     is_default: bool,
-    radio_cfg:  Option<RadioConfig>,
+    radio_cfg: Option<RadioConfig>,
 ) -> OutputRowHandles {
     let content = GtkBox::new(Orientation::Horizontal, 8);
     content.add_css_class("appListRow");
@@ -659,12 +693,12 @@ fn build_output_row(
 }
 
 fn build_app_row(
-    id:         String,
+    id: String,
     label_text: String,
-    icon_name:  String,
-    volume:     u32,
-    binary:     Option<String>,
-    app_id:     Option<String>,
+    icon_name: String,
+    volume: u32,
+    binary: Option<String>,
+    app_id: Option<String>,
 ) -> AppTileHandles {
     let content = GtkBox::new(Orientation::Horizontal, 8);
     content.add_css_class("appListRow");
@@ -674,9 +708,13 @@ fn build_app_row(
         let mut candidates: Vec<String> = vec![icon_name.clone()];
         if let Some(a) = &app_id {
             candidates.push(a.clone());
-            if let Some(last) = a.rsplit('.').next() { candidates.push(last.to_lowercase()); }
+            if let Some(last) = a.rsplit('.').next() {
+                candidates.push(last.to_lowercase());
+            }
         }
-        if let Some(b) = &binary { candidates.push(b.clone()); }
+        if let Some(b) = &binary {
+            candidates.push(b.clone());
+        }
         candidates.push(label_text.to_lowercase().replace(' ', "-"));
         candidates
             .into_iter()
@@ -718,7 +756,11 @@ fn build_app_row(
     media_box.append(&next_btn);
     media_box.set_visible(false); // shown once an MPRIS player is found for this app
 
-    let media = Rc::new(MediaControls { root: media_box.clone(), play_btn: play_btn.clone(), binary });
+    let media = Rc::new(MediaControls {
+        root: media_box.clone(),
+        play_btn: play_btn.clone(),
+        binary,
+    });
 
     for (btn, action) in [
         (&prev_btn, "previous"),
@@ -749,7 +791,7 @@ fn build_app_row(
     // the app itself): pactl events don't fire for play/pause, so poll.
     {
         let row_weak = row.downgrade();
-        let media    = media.clone();
+        let media = media.clone();
         let name_lbl = name_lbl.clone();
         glib::timeout_add_local(Duration::from_millis(1500), move || {
             let Some(row) = row_weak.upgrade() else {
@@ -773,8 +815,8 @@ fn build_app_row(
 
 fn build_selection_slider(
     empty_text: &'static str,
-    on_local:   Rc<dyn Fn(&str, u32)>,
-    on_change:  Rc<dyn Fn(&str, u32)>,
+    on_local: Rc<dyn Fn(&str, u32)>,
+    on_change: Rc<dyn Fn(&str, u32)>,
 ) -> Rc<SelSliderCtl> {
     let root = GtkBox::new(Orientation::Vertical, 4);
     root.add_css_class("appSliderBox");
@@ -805,21 +847,23 @@ fn build_selection_slider(
     scale.set_margin_end(20);
     scale.set_margin_start(20);
 
-    let selected:   Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    let selected: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let last_touch = Rc::new(Cell::new(
         std::time::Instant::now() - Duration::from_secs(10),
     ));
 
     let handler = {
-        let selected   = selected.clone();
+        let selected = selected.clone();
         let last_touch = last_touch.clone();
-        let value_lbl  = value_lbl.clone();
+        let value_lbl = value_lbl.clone();
         scale.connect_value_changed(move |s| {
             let v = s.value().round() as u32;
             value_lbl.set_label(&format!("{}%", v));
             last_touch.set(std::time::Instant::now());
 
-            let Some(id) = selected.borrow().clone() else { return };
+            let Some(id) = selected.borrow().clone() else {
+                return;
+            };
             on_local(&id, v);
             on_change(&id, v);
         })
@@ -828,7 +872,16 @@ fn build_selection_slider(
     root.append(&top);
     root.append(&scale);
 
-    Rc::new(SelSliderCtl { root, scale, handler, name_lbl, value_lbl, selected, last_touch, empty_text })
+    Rc::new(SelSliderCtl {
+        root,
+        scale,
+        handler,
+        name_lbl,
+        value_lbl,
+        selected,
+        last_touch,
+        empty_text,
+    })
 }
 
 fn build_app_slider(rows: Rc<RefCell<HashMap<String, AppTileHandles>>>) -> Rc<SelSliderCtl> {
@@ -862,7 +915,7 @@ fn build_sound_page(scroll: &gtk4::ScrolledWindow, slider: &Rc<SelSliderCtl>) ->
     scroll.set_min_content_height(180);
     scroll.set_propagate_natural_height(false);
     scroll.set_vexpand(true);
-    scroll.add_css_class("netListScroll");
+    scroll.add_css_class("noscroller");
 
     let page = GtkBox::new(Orientation::Vertical, 6);
     page.set_vexpand(true);
@@ -872,9 +925,9 @@ fn build_sound_page(scroll: &gtk4::ScrolledWindow, slider: &Rc<SelSliderCtl>) ->
 }
 
 fn ensure_placeholder(
-    list_rc:     &Rc<gtk4::ListBox>,
+    list_rc: &Rc<gtk4::ListBox>,
     placeholder: &Rc<RefCell<Option<gtk4::ListBoxRow>>>,
-    text:        &str,
+    text: &str,
 ) {
     if placeholder.borrow().is_none() {
         let lbl = gtk4::Label::new(Some(text));
@@ -888,7 +941,10 @@ fn ensure_placeholder(
     }
 }
 
-fn clear_placeholder(list_rc: &Rc<gtk4::ListBox>, placeholder: &Rc<RefCell<Option<gtk4::ListBoxRow>>>) {
+fn clear_placeholder(
+    list_rc: &Rc<gtk4::ListBox>,
+    placeholder: &Rc<RefCell<Option<gtk4::ListBoxRow>>>,
+) {
     if let Some(row) = placeholder.borrow_mut().take() {
         list_rc.remove(&row);
     }
@@ -897,12 +953,12 @@ fn clear_placeholder(list_rc: &Rc<gtk4::ListBox>, placeholder: &Rc<RefCell<Optio
 const SLIDER_TOUCH_GUARD: Duration = Duration::from_millis(900);
 
 fn update_output_rows(
-    list_rc:      &Rc<gtk4::ListBox>,
-    rows:         &Rc<RefCell<HashMap<String, OutputRowHandles>>>,
-    placeholder:  &Rc<RefCell<Option<gtk4::ListBoxRow>>>,
-    radio_group:  &Rc<RefCell<Option<gtk4::CheckButton>>>,
-    slider:       &Rc<SelSliderCtl>,
-    devices:      &[OutputDevice],
+    list_rc: &Rc<gtk4::ListBox>,
+    rows: &Rc<RefCell<HashMap<String, OutputRowHandles>>>,
+    placeholder: &Rc<RefCell<Option<gtk4::ListBoxRow>>>,
+    radio_group: &Rc<RefCell<Option<gtk4::CheckButton>>>,
+    slider: &Rc<SelSliderCtl>,
+    devices: &[OutputDevice],
 ) {
     let mut map = rows.borrow_mut();
 
@@ -967,7 +1023,12 @@ fn update_output_rows(
     let current = slider.selected.borrow().clone();
     let target = match current {
         Some(id) if map.contains_key(&id) => id,
-        _ => devices.iter().find(|d| d.is_default).unwrap_or(&devices[0]).id.clone(),
+        _ => devices
+            .iter()
+            .find(|d| d.is_default)
+            .unwrap_or(&devices[0])
+            .id
+            .clone(),
     };
     if let Some(h) = map.get(&target) {
         if list_rc.selected_row().as_ref() != Some(&h.row) {
@@ -978,11 +1039,11 @@ fn update_output_rows(
 }
 
 fn update_app_rows(
-    list_rc:     &Rc<gtk4::ListBox>,
-    rows:        &Rc<RefCell<HashMap<String, AppTileHandles>>>,
+    list_rc: &Rc<gtk4::ListBox>,
+    rows: &Rc<RefCell<HashMap<String, AppTileHandles>>>,
     placeholder: &Rc<RefCell<Option<gtk4::ListBoxRow>>>,
-    slider:      &Rc<SelSliderCtl>,
-    apps:        &[AppPlayback],
+    slider: &Rc<SelSliderCtl>,
+    apps: &[AppPlayback],
 ) {
     let mut map = rows.borrow_mut();
 
@@ -1010,7 +1071,12 @@ fn update_app_rows(
             media_sync(&handle.media, app.label.clone(), None);
         } else {
             let handle = build_app_row(
-                app.id.clone(), app.label.clone(), app.icon_name.clone(), app.volume, app.binary.clone(), app.app_id.clone(),
+                app.id.clone(),
+                app.label.clone(),
+                app.icon_name.clone(),
+                app.volume,
+                app.binary.clone(),
+                app.app_id.clone(),
             );
             list_rc.append(&handle.row);
             map.insert(app.id.clone(), handle);
@@ -1038,7 +1104,9 @@ fn update_app_rows(
 }
 
 fn wifi_soft_blocked() -> bool {
-    let Ok(entries) = std::fs::read_dir("/sys/class/rfkill") else { return false };
+    let Ok(entries) = std::fs::read_dir("/sys/class/rfkill") else {
+        return false;
+    };
     for entry in entries.flatten() {
         let base = entry.path();
         let type_path = base.join("type");
@@ -1072,11 +1140,8 @@ fn has_internet() -> bool {
         return false;
     }
 
-    std::net::TcpStream::connect_timeout(
-        &"1.1.1.1:53".parse().unwrap(),
-        Duration::from_secs(2),
-    )
-    .is_ok()
+    std::net::TcpStream::connect_timeout(&"1.1.1.1:53".parse().unwrap(), Duration::from_secs(2))
+        .is_ok()
 }
 
 fn wifi_ssid(iface: &str) -> Option<String> {
@@ -1087,7 +1152,9 @@ fn wifi_ssid(iface: &str) -> Option<String> {
         for line in String::from_utf8_lossy(&out.stdout).lines() {
             if let Some(ssid) = line.strip_prefix("yes:") {
                 let s = ssid.trim().to_string();
-                if !s.is_empty() { return Some(s); }
+                if !s.is_empty() {
+                    return Some(s);
+                }
             }
         }
     }
@@ -1100,7 +1167,9 @@ fn wifi_ssid(iface: &str) -> Option<String> {
             let line = line.trim();
             if let Some(ssid) = line.strip_prefix("SSID:") {
                 let s = ssid.trim().to_string();
-                if !s.is_empty() { return Some(s); }
+                if !s.is_empty() {
+                    return Some(s);
+                }
             }
         }
     }
@@ -1110,7 +1179,9 @@ fn wifi_ssid(iface: &str) -> Option<String> {
         .output()
     {
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !s.is_empty() { return Some(s); }
+        if !s.is_empty() {
+            return Some(s);
+        }
     }
 
     None
@@ -1121,25 +1192,27 @@ fn get_network_state() -> NetworkState {
         return NetworkState::Disconnected;
     };
 
-    let mut wifi_up:     Option<String> = None;
-    let mut eth_up:      Option<String> = None;
-    let mut wifi_exists: bool           = false;
+    let mut wifi_up: Option<String> = None;
+    let mut eth_up: Option<String> = None;
+    let mut wifi_exists: bool = false;
 
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == "lo" { continue; }
+        if name == "lo" {
+            continue;
+        }
 
-        let operstate = std::fs::read_to_string(
-            format!("/sys/class/net/{}/operstate", name),
-        )
-        .unwrap_or_default();
+        let operstate = std::fs::read_to_string(format!("/sys/class/net/{}/operstate", name))
+            .unwrap_or_default();
         let is_up = operstate.trim() == "up";
 
         let is_wireless = entry.path().join("wireless").exists();
 
         if is_wireless {
             wifi_exists = true;
-            if is_up { wifi_up = Some(name.clone()); }
+            if is_up {
+                wifi_up = Some(name.clone());
+            }
         } else if name.starts_with('e') && is_up {
             eth_up = Some(name.clone());
         }
@@ -1177,14 +1250,16 @@ impl NetworkHub {
         let state = Arc::new(Mutex::new(get_network_state()));
         {
             let state = state.clone();
-            std::thread::spawn(move || loop {
-                let fresh = get_network_state();
-                if let Ok(mut guard) = state.lock() {
-                    if *guard != fresh {
-                        *guard = fresh;
+            std::thread::spawn(move || {
+                loop {
+                    let fresh = get_network_state();
+                    if let Ok(mut guard) = state.lock() {
+                        if *guard != fresh {
+                            *guard = fresh;
+                        }
                     }
+                    std::thread::sleep(interval);
                 }
-                std::thread::sleep(interval);
             });
         }
         NetworkHub { state }
@@ -1209,14 +1284,12 @@ pub fn spawn_wifi_scan() -> std::sync::mpsc::Receiver<Vec<(String, String, bool)
 
 fn network_icon_and_tip(state: NetworkState) -> (&'static str, String, String) {
     match state {
-        NetworkState::WifiConnected(ssid) => (
-            "/var/lib/cynager/icons/wifi.svg",
-            "Wifi".to_string(),
-            ssid,
-        ),
+        NetworkState::WifiConnected(ssid) => {
+            ("/var/lib/cynager/icons/wifi.svg", "Wifi".to_string(), ssid)
+        }
         NetworkState::EthernetConnected(iface) => (
             "/var/lib/cynager/icons/ethernet.svg",
-            "Ethernet".to_string(), 
+            "Ethernet".to_string(),
             iface,
         ),
         NetworkState::NoInternet => (
@@ -1246,7 +1319,14 @@ fn toggle_wifi_adapter(enable: bool) {
 
 fn get_wifi_networks() -> Vec<(String, String, bool)> {
     if let Ok(out) = std::process::Command::new("nmcli")
-        .args(["-t", "-f", "ACTIVE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list"])
+        .args([
+            "-t",
+            "-f",
+            "ACTIVE,SSID,SIGNAL,SECURITY",
+            "dev",
+            "wifi",
+            "list",
+        ])
         .output()
     {
         let mut nets: Vec<(String, String, bool)> = String::from_utf8_lossy(&out.stdout)
@@ -1256,22 +1336,26 @@ fn get_wifi_networks() -> Vec<(String, String, bool)> {
                 if parts.len() >= 3 {
                     let active = parts[0] == "yes";
                     let ssid = parts[1].trim().to_string();
-                    if ssid.is_empty() { return None; }
+                    if ssid.is_empty() {
+                        return None;
+                    }
                     let signal: u32 = parts[2].trim().parse().unwrap_or(0);
                     let bars = match signal {
-                        0..=20  => "▌",
+                        0..=20 => "▌",
                         21..=40 => "▌ ▌",
                         41..=60 => "▌ ▌ ▌",
-                        _       => "▌ ▌ ▌ ▌",
+                        _ => "▌ ▌ ▌ ▌",
                     };
                     Some((ssid, bars.to_string(), active))
-                } else { None }
+                } else {
+                    None
+                }
             })
             .collect();
         nets.sort_by(|a, b| b.2.cmp(&a.2));
         return nets;
     }
-    return vec![]
+    return vec![];
 }
 
 fn active_wifi_device() -> Option<String> {
@@ -1283,8 +1367,8 @@ fn active_wifi_device() -> Option<String> {
         .lines()
         .find_map(|line| {
             let mut parts = line.split(':');
-            let dev   = parts.next()?;
-            let typ   = parts.next()?;
+            let dev = parts.next()?;
+            let typ = parts.next()?;
             let state = parts.next()?;
             (typ == "wifi" && state == "connected").then(|| dev.to_string())
         })
@@ -1292,11 +1376,11 @@ fn active_wifi_device() -> Option<String> {
 
 #[derive(Clone)]
 struct NetCtx {
-    list:     Rc<gtk4::ListBox>,
-    netbtn:   Button,
-    panel:    Rc<GtkBox>,
+    list: Rc<gtk4::ListBox>,
+    netbtn: Button,
+    panel: Rc<GtkBox>,
     expanded: Rc<RefCell<bool>>,
-    refresh:  Button,
+    refresh: Button,
 }
 
 thread_local! {
@@ -1310,7 +1394,10 @@ fn nmcli_unescape(field: &str) -> String {
 fn is_saved_wifi(ssid: &str) -> bool {
     let Ok(out) = std::process::Command::new("nmcli")
         .args(["-t", "-f", "NAME,TYPE", "con", "show"])
-        .output() else { return false };
+        .output()
+    else {
+        return false;
+    };
     String::from_utf8_lossy(&out.stdout).lines().any(|line| {
         line.rsplit_once(':')
             .map(|(name, typ)| typ == "802-11-wireless" && nmcli_unescape(name) == ssid)
@@ -1321,7 +1408,10 @@ fn is_saved_wifi(ssid: &str) -> bool {
 fn wifi_is_secured(ssid: &str) -> bool {
     let Ok(out) = std::process::Command::new("nmcli")
         .args(["-t", "-f", "SSID,SECURITY", "dev", "wifi", "list"])
-        .output() else { return false };
+        .output()
+    else {
+        return false;
+    };
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| line.rsplit_once(':'))
@@ -1340,8 +1430,12 @@ fn rescan_after_connect(ctx: &NetCtx) {
         match scan_rx.try_recv() {
             Ok(networks) => {
                 render_network_rows(
-                    &ctx.list, networks, &ctx.netbtn,
-                    &ctx.panel, &ctx.expanded, &ctx.refresh,
+                    &ctx.list,
+                    networks,
+                    &ctx.netbtn,
+                    &ctx.panel,
+                    &ctx.expanded,
+                    &ctx.refresh,
                 );
                 ctx.refresh.remove_css_class("spinning");
                 glib::ControlFlow::Break
@@ -1356,9 +1450,17 @@ fn rescan_after_connect(ctx: &NetCtx) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum ConnectResult { Ok, NeedPassword, Failed }
+enum ConnectResult {
+    Ok,
+    NeedPassword,
+    Failed,
+}
 
-fn connect_wifi_async(ssid: String, password: Option<String>, done: impl Fn(ConnectResult) + 'static) {
+fn connect_wifi_async(
+    ssid: String,
+    password: Option<String>,
+    done: impl Fn(ConnectResult) + 'static,
+) {
     let (tx, rx) = std::sync::mpsc::channel::<ConnectResult>();
     std::thread::spawn(move || {
         if let Some(dev) = active_wifi_device() {
@@ -1378,7 +1480,11 @@ fn connect_wifi_async(ssid: String, password: Option<String>, done: impl Fn(Conn
                     .args(["con", "delete", "id", &ssid])
                     .output();
             }
-            let _ = tx.send(if ok { ConnectResult::Ok } else { ConnectResult::Failed });
+            let _ = tx.send(if ok {
+                ConnectResult::Ok
+            } else {
+                ConnectResult::Failed
+            });
             return;
         }
 
@@ -1406,18 +1512,24 @@ fn connect_wifi_async(ssid: String, password: Option<String>, done: impl Fn(Conn
         let _ = tx.send(res);
     });
 
-    glib::timeout_add_local(Duration::from_millis(150), move || {
-        match rx.try_recv() {
-            Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
-            Ok(res) => { done(res); glib::ControlFlow::Break }
-            Err(TryRecvError::Disconnected) => { done(ConnectResult::Failed); glib::ControlFlow::Break }
+    glib::timeout_add_local(Duration::from_millis(150), move || match rx.try_recv() {
+        Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+        Ok(res) => {
+            done(res);
+            glib::ControlFlow::Break
+        }
+        Err(TryRecvError::Disconnected) => {
+            done(ConnectResult::Failed);
+            glib::ControlFlow::Break
         }
     });
 }
 
 fn show_wifi_password_dialog(ssid: &str, ctx: &NetCtx) {
     PW_DIALOG.with(|d| {
-        if let Some(old) = d.borrow_mut().take() { old.close(); }
+        if let Some(old) = d.borrow_mut().take() {
+            old.close();
+        }
     });
 
     let win = gtk4::Window::builder()
@@ -1448,8 +1560,14 @@ fn show_wifi_password_dialog(ssid: &str, ctx: &NetCtx) {
     err_lbl.set_halign(gtk4::Align::Start);
     err_lbl.set_visible(false);
 
-    let cancel_btn  = Button::builder().label("Cancel").css_classes(["netPwBtn"]).build();
-    let connect_btn = Button::builder().label("Connect").css_classes(["netPwBtn", "netPwConnect"]).build();
+    let cancel_btn = Button::builder()
+        .label("Cancel")
+        .css_classes(["netPwBtn"])
+        .build();
+    let connect_btn = Button::builder()
+        .label("Connect")
+        .css_classes(["netPwBtn", "netPwConnect"])
+        .build();
 
     let btn_row = GtkBox::new(Orientation::Horizontal, 8);
     btn_row.set_halign(gtk4::Align::End);
@@ -1468,14 +1586,16 @@ fn show_wifi_password_dialog(ssid: &str, ctx: &NetCtx) {
     win.set_child(Some(&content));
 
     let submit: Rc<dyn Fn()> = {
-        let win         = win.clone();
-        let entry       = entry.clone();
-        let err_lbl     = err_lbl.clone();
+        let win = win.clone();
+        let entry = entry.clone();
+        let err_lbl = err_lbl.clone();
         let connect_btn = connect_btn.clone();
-        let ctx         = ctx.clone();
-        let ssid        = ssid.to_string();
+        let ctx = ctx.clone();
+        let ssid = ssid.to_string();
         Rc::new(move || {
-            if !entry.is_sensitive() { return; }
+            if !entry.is_sensitive() {
+                return;
+            }
             let pw = entry.text().to_string();
             if pw.is_empty() {
                 err_lbl.set_label("Enter a password");
@@ -1488,11 +1608,11 @@ fn show_wifi_password_dialog(ssid: &str, ctx: &NetCtx) {
             connect_btn.set_label("Connecting…");
             ctx.refresh.add_css_class("spinning");
 
-            let win         = win.clone();
-            let entry       = entry.clone();
-            let err_lbl     = err_lbl.clone();
+            let win = win.clone();
+            let entry = entry.clone();
+            let err_lbl = err_lbl.clone();
             let connect_btn = connect_btn.clone();
-            let ctx         = ctx.clone();
+            let ctx = ctx.clone();
             connect_wifi_async(ssid.clone(), Some(pw), move |res| {
                 if res == ConnectResult::Ok {
                     win.close();
@@ -1543,12 +1663,12 @@ fn show_wifi_password_dialog(ssid: &str, ctx: &NetCtx) {
 }
 
 fn render_network_rows(
-    net_list_rc:  &Rc<gtk4::ListBox>,
-    networks:     Vec<(String, String, bool)>,
-    netbtn:       &Button,
-    net_panel:    &Rc<GtkBox>,
+    net_list_rc: &Rc<gtk4::ListBox>,
+    networks: Vec<(String, String, bool)>,
+    netbtn: &Button,
+    net_panel: &Rc<GtkBox>,
     net_expanded: &Rc<RefCell<bool>>,
-    refresh_btn:  &Button,
+    refresh_btn: &Button,
 ) {
     while let Some(child) = net_list_rc.first_child() {
         net_list_rc.remove(&child);
@@ -1562,11 +1682,11 @@ fn render_network_rows(
     }
 
     let ctx = NetCtx {
-        list:     net_list_rc.clone(),
-        netbtn:   netbtn.clone(),
-        panel:    net_panel.clone(),
+        list: net_list_rc.clone(),
+        netbtn: netbtn.clone(),
+        panel: net_panel.clone(),
         expanded: net_expanded.clone(),
-        refresh:  refresh_btn.clone(),
+        refresh: refresh_btn.clone(),
     };
 
     for (ssid, bars, active) in networks {
@@ -1595,10 +1715,12 @@ fn render_network_rows(
             .build();
 
         let ssid_clone = ssid.clone();
-        let ctx_click  = ctx.clone();
+        let ctx_click = ctx.clone();
 
         row_btn.connect_clicked(move |_| {
-            if ctx_click.refresh.has_css_class("spinning") || active { return; }
+            if ctx_click.refresh.has_css_class("spinning") || active {
+                return;
+            }
             ctx_click.refresh.add_css_class("spinning");
 
             let (tx, rx) = std::sync::mpsc::channel::<bool>();
@@ -1608,29 +1730,27 @@ fn render_network_rows(
                 let _ = tx.send(need_password);
             });
 
-            let ctx   = ctx_click.clone();
-            let ssid  = ssid_clone.clone();
-            glib::timeout_add_local(Duration::from_millis(100), move || {
-                match rx.try_recv() {
-                    Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
-                    Ok(true) => {
-                        ctx.refresh.remove_css_class("spinning");
-                        show_wifi_password_dialog(&ssid, &ctx);
-                        glib::ControlFlow::Break
-                    }
-                    _ => {
-                        let ctx_done  = ctx.clone();
-                        let ssid_done = ssid.clone();
-                        connect_wifi_async(ssid.clone(), None, move |res| {
-                            if res == ConnectResult::NeedPassword {
-                                ctx_done.refresh.remove_css_class("spinning");
-                                show_wifi_password_dialog(&ssid_done, &ctx_done);
-                            } else {
-                                rescan_after_connect(&ctx_done);
-                            }
-                        });
-                        glib::ControlFlow::Break
-                    }
+            let ctx = ctx_click.clone();
+            let ssid = ssid_clone.clone();
+            glib::timeout_add_local(Duration::from_millis(100), move || match rx.try_recv() {
+                Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Ok(true) => {
+                    ctx.refresh.remove_css_class("spinning");
+                    show_wifi_password_dialog(&ssid, &ctx);
+                    glib::ControlFlow::Break
+                }
+                _ => {
+                    let ctx_done = ctx.clone();
+                    let ssid_done = ssid.clone();
+                    connect_wifi_async(ssid.clone(), None, move |res| {
+                        if res == ConnectResult::NeedPassword {
+                            ctx_done.refresh.remove_css_class("spinning");
+                            show_wifi_password_dialog(&ssid_done, &ctx_done);
+                        } else {
+                            rescan_after_connect(&ctx_done);
+                        }
+                    });
+                    glib::ControlFlow::Break
                 }
             });
         });
@@ -1648,19 +1768,18 @@ fn build_round_user_icon(pixbuf: Pixbuf, size: i32) -> DrawingArea {
         let h = h as f64;
         let cx = w / 2.0;
         let cy = h / 2.0;
-        let r  = w / 2.0;
+        let r = w / 2.0;
 
         cr.arc(cx, cy, r, 0.0, 2.0 * std::f64::consts::PI);
         cr.clip();
 
-        let pb = pixbuf.scale_simple(w as i32, h as i32, gtk4::gdk_pixbuf::InterpType::Bilinear).unwrap();
+        let pb = pixbuf
+            .scale_simple(w as i32, h as i32, gtk4::gdk_pixbuf::InterpType::Bilinear)
+            .unwrap();
         cr.set_source_pixbuf(&pb, 0.0, 0.0);
         cr.paint().unwrap();
 
-        let shine = gtk4::cairo::LinearGradient::new(
-            cx * 0.35, cy * 0.10,
-            cx * 0.80, cy * 0.75,
-        );
+        let shine = gtk4::cairo::LinearGradient::new(cx * 0.35, cy * 0.10, cx * 0.80, cy * 0.75);
         shine.add_color_stop_rgba(0.00, 1.0, 1.0, 1.0, 0.55);
         shine.add_color_stop_rgba(0.40, 1.0, 1.0, 1.0, 0.18);
         shine.add_color_stop_rgba(1.00, 1.0, 1.0, 1.0, 0.00);
@@ -1680,7 +1799,13 @@ fn build_round_user_icon(pixbuf: Pixbuf, size: i32) -> DrawingArea {
         rim.add_color_stop_rgba(0.5, 1.0, 1.0, 1.0, 0.45);
         rim.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.00);
         cr.set_source(&rim).unwrap();
-        cr.arc(cx, cy, r - 0.5, std::f64::consts::PI * 1.15, std::f64::consts::PI * 1.85);
+        cr.arc(
+            cx,
+            cy,
+            r - 0.5,
+            std::f64::consts::PI * 1.15,
+            std::f64::consts::PI * 1.85,
+        );
         cr.set_line_width(1.5);
         cr.stroke().unwrap();
     });
@@ -1700,7 +1825,7 @@ fn is_airplane() -> bool {
 
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let line = line.trim();
-        
+
         if line.to_lowercase().contains("bluetooth") {
             tyype = "bluet";
         } else if line.to_lowercase().contains("wireless lan") {
@@ -1708,11 +1833,15 @@ fn is_airplane() -> bool {
         } else if line.starts_with("Soft blocked:") {
             match tyype {
                 "wifi" => {
-                    let ye_no = line.strip_prefix("Soft blocked:").expect("[ctrl] stripping error :/");
+                    let ye_no = line
+                        .strip_prefix("Soft blocked:")
+                        .expect("[ctrl] stripping error :/");
                     wifi_on &= ye_no.trim() == "no";
                 }
                 "bluet" => {
-                    let ye_no = line.strip_prefix("Soft blocked:").expect("[ctrl] the other stripping error :|");
+                    let ye_no = line
+                        .strip_prefix("Soft blocked:")
+                        .expect("[ctrl] the other stripping error :|");
                     blue_on &= ye_no.trim() == "no";
                 }
                 _ => {}
@@ -1720,9 +1849,8 @@ fn is_airplane() -> bool {
         }
     }
 
-
     if !wifi_on && !blue_on {
-        return true
+        return true;
     }
 
     false
@@ -1736,9 +1864,11 @@ fn is_dnd() -> bool {
         let line = line.trim();
 
         if sett_block && line.starts_with("dnd") {
-            let ye_no = line.strip_prefix("dnd :").expect("[ctrl] cant strip in settings block");
+            let ye_no = line
+                .strip_prefix("dnd :")
+                .expect("[ctrl] cant strip in settings block");
             if ye_no.trim() == "true" {
-                return true
+                return true;
             }
         }
 
@@ -1779,7 +1909,8 @@ fn toggle_dnd() {
         }
 
         if sett_block && trimmed.starts_with("dnd") {
-            let ye_no = trimmed.strip_prefix("dnd :")
+            let ye_no = trimmed
+                .strip_prefix("dnd :")
                 .expect("[ctrl] cant strip in settings block")
                 .trim();
 
@@ -1821,11 +1952,11 @@ fn logout_session() {
 }
 
 fn launch_calibrate_with_ready(
-    btn:     &Button,
-    icon:    &Image,
+    btn: &Button,
+    icon: &Image,
     spinner: &Image,
-    args:    &[&str],
-    close:   Rc<dyn Fn()>,
+    args: &[&str],
+    close: Rc<dyn Fn()>,
 ) {
     use std::process::{Command, Stdio};
 
@@ -1861,9 +1992,9 @@ fn launch_calibrate_with_ready(
         let _ = child.wait();
     });
 
-    let icon    = icon.clone();
+    let icon = icon.clone();
     let spinner = spinner.clone();
-    let btn     = btn.clone();
+    let btn = btn.clone();
     let started = std::time::Instant::now();
 
     glib::timeout_add_local(Duration::from_millis(50), move || {
@@ -1890,31 +2021,30 @@ fn launch_calibrate_with_ready(
     });
 }
 
-
 pub fn spawn_ctrl_capsules(
-    app:          &Application,
+    app: &Application,
     overlay_open: Rc<RefCell<bool>>,
-    net_hub:      NetworkHub,
+    net_hub: NetworkHub,
 ) -> ApplicationWindow {
     let win = ApplicationWindow::builder()
         .application(app)
         .title("capsuleCTRL")
         .css_classes(["ctrlOverlay"])
         .build();
- 
-    // *overlay_open.borrow_mut() = true; 
+
+    // *overlay_open.borrow_mut() = true;
 
     win.init_layer_shell();
     win.set_namespace(Some("CtrlOverlay"));
     win.set_layer(Layer::Overlay);
     win.remove_css_class("background");
     win.set_anchor(Edge::Top, true);
-    win.set_anchor(Edge::Bottom,true);
-    win.set_anchor(Edge::Left,true);
-    win.set_anchor(Edge::Right,true);
+    win.set_anchor(Edge::Bottom, true);
+    win.set_anchor(Edge::Left, true);
+    win.set_anchor(Edge::Right, true);
     // win.set_exclusive_zone(200);
     // win.auto_exclusive_zone_enable();
-    
+
     let top_backdrop = Button::builder()
         .hexpand(true)
         .vexpand(false)
@@ -1928,12 +2058,12 @@ pub fn spawn_ctrl_capsules(
         .hexpand(true)
         .vexpand(true)
         .build();
-    
+
     let dir_path = "/usr/share/octobacillus/";
     let base_name = "usericon.";
     let valid_extensions = ["png", "jpeg", "jpg"];
 
-    let mut final_path = String::from("/usr/share/octobacillus/usericon.png"); 
+    let mut final_path = String::from("/usr/share/octobacillus/usericon.png");
 
     if let Ok(entries) = std::fs::read_dir(dir_path) {
         for entry in entries.flatten() {
@@ -1951,11 +2081,9 @@ pub fn spawn_ctrl_capsules(
         }
     }
 
-
     let pixbuf = Pixbuf::from_file(&final_path).unwrap();
     let usricon = build_round_user_icon(pixbuf.clone(), 35);
 
-    
     let usrname = match std::fs::read_to_string("/usr/share/octobacillus/user.octo") {
         Ok(content) => content,
         Err(err) => {
@@ -1979,21 +2107,23 @@ pub fn spawn_ctrl_capsules(
     usrbox.append(&usricon);
 
     let usr_labels = GtkBox::new(Orientation::Vertical, 2);
-    usr_labels.append(&Label::builder()
-        .label("Hello,")
-        .css_classes(["userHello"])
-        .halign(gtk4::Align::Start)
-        .build()
+    usr_labels.append(
+        &Label::builder()
+            .label("Hello,")
+            .css_classes(["userHello"])
+            .halign(gtk4::Align::Start)
+            .build(),
     );
-    usr_labels.append(&Label::builder()
-        .label(name)
-        .css_classes(["userName"])
-        .halign(gtk4::Align::Start)
-        .build()
+    usr_labels.append(
+        &Label::builder()
+            .label(name)
+            .css_classes(["userName"])
+            .halign(gtk4::Align::Start)
+            .build(),
     );
 
     usrbox.append(&usr_labels);
-    
+
     let usr = Button::builder()
         .child(&usrbox)
         .css_classes(["ctrlBtnL"])
@@ -2053,7 +2183,7 @@ pub fn spawn_ctrl_capsules(
     let net_last_state_for_eth = initial_state.clone();
     let (init_icon, init_label, init_body) = network_icon_and_tip(initial_state.clone());
 
-    let net_icon  = Image::from_file(init_icon);
+    let net_icon = Image::from_file(init_icon);
     net_icon.set_icon_size(gtk4::IconSize::Large);
     let net_label = Label::new(Some(&init_label));
     net_label.add_css_class("netBtnLabel");
@@ -2066,7 +2196,7 @@ pub fn spawn_ctrl_capsules(
         .orientation(Orientation::Horizontal)
         .spacing(10)
         .build();
-    
+
     let net_labels_box = GtkBox::new(Orientation::Vertical, 2);
     net_labels_box.append(&net_label);
     net_labels_box.append(&net_body);
@@ -2079,9 +2209,9 @@ pub fn spawn_ctrl_capsules(
         .css_classes(["ctrlBtnL"])
         .build();
 
-    let net_icon_rc  = Rc::new(net_icon);
+    let net_icon_rc = Rc::new(net_icon);
     let net_label_rc = Rc::new(net_label);
-    let net_body_rc  = Rc::new(net_body);
+    let net_body_rc = Rc::new(net_body);
 
     let net_expanded = Rc::new(RefCell::new(false));
 
@@ -2145,14 +2275,13 @@ pub fn spawn_ctrl_capsules(
     net_list_box.add_css_class("ctrlpanelList");
     net_list_box.set_selection_mode(gtk4::SelectionMode::None);
 
-
     let net_list_rc = Rc::new(net_list_box);
     let scroll_win = gtk4::ScrolledWindow::new();
     scroll_win.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     scroll_win.set_max_content_height(220);
     scroll_win.set_propagate_natural_height(true);
     scroll_win.set_child(Some(&*net_list_rc));
-    scroll_win.add_css_class("netListScroll");
+    scroll_win.add_css_class("noscroller");
 
     let net_panel = GtkBox::new(Orientation::Vertical, 6);
     net_panel.add_css_class("ctrlPanel");
@@ -2183,25 +2312,27 @@ pub fn spawn_ctrl_capsules(
             let net_panel_inner = net_panel_inner.clone();
             let net_expanded_inner = net_expanded_inner.clone();
 
-            glib::timeout_add_local(Duration::from_millis(80), move || {
-                match rx.try_recv() {
-                    Ok(networks) => {
-                        render_network_rows(
-                            &net_list_rc,
-                            networks,
-                            &netbtn_inner,
-                            &net_panel_inner,
-                            &net_expanded_inner,
-                            &refresh_btn_inner,
-                        );
-                        if let Some(cb) = &on_done { cb(); }
-                        glib::ControlFlow::Break
+            glib::timeout_add_local(Duration::from_millis(80), move || match rx.try_recv() {
+                Ok(networks) => {
+                    render_network_rows(
+                        &net_list_rc,
+                        networks,
+                        &netbtn_inner,
+                        &net_panel_inner,
+                        &net_expanded_inner,
+                        &refresh_btn_inner,
+                    );
+                    if let Some(cb) = &on_done {
+                        cb();
                     }
-                    Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
-                    Err(TryRecvError::Disconnected) => {
-                        if let Some(cb) = &on_done { cb(); }
-                        glib::ControlFlow::Break
+                    glib::ControlFlow::Break
+                }
+                Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(cb) = &on_done {
+                        cb();
                     }
+                    glib::ControlFlow::Break
                 }
             });
         }
@@ -2262,16 +2393,15 @@ pub fn spawn_ctrl_capsules(
         });
     }
 
-
     let net_last_shown = Rc::new(RefCell::new(initial_state));
 
     {
-        let net_icon_rc  = net_icon_rc.clone();
+        let net_icon_rc = net_icon_rc.clone();
         let net_label_rc = net_label_rc.clone();
-        let net_body_rc  = net_body_rc.clone();
-        let net_hub      = net_hub.clone();
+        let net_body_rc = net_body_rc.clone();
+        let net_hub = net_hub.clone();
         let net_last_shown = net_last_shown.clone();
-        let eth_icon_rc  = eth_icon_rc.clone();
+        let eth_icon_rc = eth_icon_rc.clone();
 
         glib::timeout_add_local(Duration::from_millis(500), move || {
             let state = net_hub.get();
@@ -2369,7 +2499,7 @@ pub fn spawn_ctrl_capsules(
         .build();
 
     let mute_toggle_rc = Rc::new(mute_toggle);
-    let mic_toggle_rc  = Rc::new(mic_toggle);
+    let mic_toggle_rc = Rc::new(mic_toggle);
 
     let mute_toggle_handler = Rc::new(mute_toggle_rc.connect_state_set(move |_, state| {
         set_master_mute(!state);
@@ -2395,7 +2525,6 @@ pub fn spawn_ctrl_capsules(
         .tooltip_text("Sound settings")
         .build();
 
-
     let sound_dummy_fill = GtkBox::new(Orientation::Horizontal, 0);
     sound_dummy_fill.set_hexpand(true);
 
@@ -2408,7 +2537,8 @@ pub fn spawn_ctrl_capsules(
     sound_panel_actions.append(&sound_dummy_fill);
     sound_panel_actions.append(&sound_settings_btn);
 
-    let output_rows: Rc<RefCell<HashMap<String, OutputRowHandles>>> = Rc::new(RefCell::new(HashMap::new()));
+    let output_rows: Rc<RefCell<HashMap<String, OutputRowHandles>>> =
+        Rc::new(RefCell::new(HashMap::new()));
     let output_radio_group: Rc<RefCell<Option<gtk4::CheckButton>>> = Rc::new(RefCell::new(None));
     let output_placeholder: Rc<RefCell<Option<gtk4::ListBoxRow>>> = Rc::new(RefCell::new(None));
     let output_slider = build_output_slider(output_rows.clone());
@@ -2421,7 +2551,7 @@ pub fn spawn_ctrl_capsules(
     let output_list_rc = Rc::new(output_list_box);
 
     {
-        let rows   = output_rows.clone();
+        let rows = output_rows.clone();
         let slider = output_slider.clone();
         output_list_rc.connect_row_selected(move |_, row| {
             let Some(row) = row else { return };
@@ -2438,7 +2568,8 @@ pub fn spawn_ctrl_capsules(
     output_scroll.set_child(Some(&*output_list_rc));
     let output_panel = build_sound_page(&output_scroll, &output_slider);
 
-    let app_rows: Rc<RefCell<HashMap<String, AppTileHandles>>> = Rc::new(RefCell::new(HashMap::new()));
+    let app_rows: Rc<RefCell<HashMap<String, AppTileHandles>>> =
+        Rc::new(RefCell::new(HashMap::new()));
     let app_placeholder: Rc<RefCell<Option<gtk4::ListBoxRow>>> = Rc::new(RefCell::new(None));
     let app_slider = build_app_slider(app_rows.clone());
 
@@ -2450,7 +2581,7 @@ pub fn spawn_ctrl_capsules(
     let apps_list_rc = Rc::new(apps_list_box);
 
     {
-        let rows   = app_rows.clone();
+        let rows = app_rows.clone();
         let slider = app_slider.clone();
         apps_list_rc.connect_row_selected(move |_, row| {
             let Some(row) = row else { return };
@@ -2486,10 +2617,13 @@ pub fn spawn_ctrl_capsules(
     sound_panel.set_visible(false);
 
     let sound_panel_rc = Rc::new(sound_panel);
-    let sound_expanded  = Rc::new(RefCell::new(false));
+    let sound_expanded = Rc::new(RefCell::new(false));
 
-    let device_rx = Rc::new(RefCell::new(spawn_sound_devices_watcher(Duration::from_millis(1200))));
-    let device_cache: Rc<RefCell<Option<(Vec<OutputDevice>, Vec<AppPlayback>)>>> = Rc::new(RefCell::new(None));
+    let device_rx = Rc::new(RefCell::new(spawn_sound_devices_watcher(
+        Duration::from_millis(1200),
+    )));
+    let device_cache: Rc<RefCell<Option<(Vec<OutputDevice>, Vec<AppPlayback>)>>> =
+        Rc::new(RefCell::new(None));
 
     {
         let device_rx = device_rx.clone();
@@ -2535,7 +2669,13 @@ pub fn spawn_ctrl_capsules(
                         &output_slider,
                         devices,
                     );
-                    update_app_rows(&apps_list_rc, &app_rows, &app_placeholder, &app_slider, apps);
+                    update_app_rows(
+                        &apps_list_rc,
+                        &app_rows,
+                        &app_placeholder,
+                        &app_slider,
+                        apps,
+                    );
                     rows_rendered = true;
                 }
             } else if !should_render {
@@ -2634,7 +2774,7 @@ pub fn spawn_ctrl_capsules(
         .child(&dndicon)
         .css_classes(if is_dnd() {
             ["ctrlExpandedS"]
-        } else{ 
+        } else {
             ["ctrlBtnS"]
         })
         .tooltip_text("Toggle Do Not Disturb")
@@ -2647,7 +2787,7 @@ pub fn spawn_ctrl_capsules(
     spinner.set_pixel_size(24);
     spinner.set_css_classes(&["spinner"]);
     spinner.set_visible(false);
-    
+
     let iconbox = GtkBox::new(Orientation::Horizontal, 0);
     iconbox.append(&setticon);
     iconbox.append(&spinner);
@@ -2674,7 +2814,7 @@ pub fn spawn_ctrl_capsules(
     btns.append(&dnd);
     btns.append(&setting);
     btns.append(&soundbtn);
-    
+
     btns.add_css_class("startingOSD");
 
     let ctrl_column = GtkBox::new(Orientation::Vertical, 20);
@@ -2689,7 +2829,7 @@ pub fn spawn_ctrl_capsules(
     let layout = gtk4::Overlay::new();
     layout.set_child(Some(&backdrop));
     layout.add_overlay(&ctrl_column);
- 
+
     win.set_child(Some(&layout));
 
     {
@@ -2701,7 +2841,7 @@ pub fn spawn_ctrl_capsules(
             }
         });
     }
- 
+
     let close = {
         let win_c = win.clone();
         let flag = overlay_open.clone();
@@ -2717,11 +2857,11 @@ pub fn spawn_ctrl_capsules(
         let close = close.clone();
         top_backdrop.connect_clicked(move |_| close());
     }
- 
+
     {
         let user_panel_rc = user_panel_rc.clone();
-        let user_expanded  = user_expanded.clone();
-        let usr_c          = usr.clone();
+        let user_expanded = user_expanded.clone();
+        let usr_c = usr.clone();
 
         usr.connect_clicked(move |_| {
             let mut expanded = user_expanded.borrow_mut();
@@ -2735,12 +2875,12 @@ pub fn spawn_ctrl_capsules(
             }
         });
     }
- 
+
     {
-        let net_panel_rc  = net_panel_rc.clone();
-        let net_expanded  = net_expanded.clone();
-        let populate      = populate_networks_rc.clone();
-        let netbtn_c      = netbtn.clone();
+        let net_panel_rc = net_panel_rc.clone();
+        let net_expanded = net_expanded.clone();
+        let populate = populate_networks_rc.clone();
+        let netbtn_c = netbtn.clone();
         netbtn.connect_clicked(move |_| {
             let mut expanded = net_expanded.borrow_mut();
             *expanded = !*expanded;
@@ -2783,22 +2923,22 @@ pub fn spawn_ctrl_capsules(
                 if let Some(airbtn) = airplaneicon_timeout.parent() {
                     airbtn.set_css_classes(if is_airplane() {
                         &["ctrlExpandedS"]
-                    }else {
+                    } else {
                         &["ctrlBtnS"]
                     });
                 }
-                glib::ControlFlow::Break 
+                glib::ControlFlow::Break
             });
         });
     }
 
-    {   
+    {
         let dnd_clone = dnd.clone();
         dnd.connect_clicked(move |_| {
             toggle_dnd();
             dnd_clone.set_css_classes(if is_dnd() {
                 &["ctrlExpandedS"]
-            }else {
+            } else {
                 &["ctrlBtnS"]
             });
         });
@@ -2836,7 +2976,7 @@ pub fn spawn_ctrl_capsules(
         let sound_expanded = sound_expanded.clone();
         let soundbtn_c = soundbtn.clone();
         let output_list_rc = output_list_rc.clone();
-        let apps_list_rc  = apps_list_rc.clone();
+        let apps_list_rc = apps_list_rc.clone();
         let output_rows = output_rows.clone();
         let output_radio_group = output_radio_group.clone();
         let output_placeholder = output_placeholder.clone();
@@ -2862,18 +3002,20 @@ pub fn spawn_ctrl_capsules(
                         &output_slider,
                         devices,
                     );
-                    update_app_rows(&apps_list_rc, &app_rows, &app_placeholder, &app_slider, apps);
+                    update_app_rows(
+                        &apps_list_rc,
+                        &app_rows,
+                        &app_placeholder,
+                        &app_slider,
+                        apps,
+                    );
                 } else {
                     ensure_placeholder(
                         &output_list_rc,
                         &output_placeholder,
                         "Loading output devices…",
                     );
-                    ensure_placeholder(
-                        &apps_list_rc,
-                        &app_placeholder,
-                        "Loading audio apps…",
-                    );
+                    ensure_placeholder(&apps_list_rc, &app_placeholder, "Loading audio apps…");
                 }
             } else {
                 soundbtn_c.set_css_classes(&["ctrlBtnL"]);
@@ -2911,7 +3053,7 @@ pub fn spawn_ctrl_capsules(
 
         soundbtn.add_controller(scroll);
     }
- 
+
     win.present();
     win.set_visible(false);
     win
