@@ -8,13 +8,14 @@ use gtk4::{
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use libc;
 use niri_ipc::{Action, PositionChange, Request, Response, WorkspaceReferenceArg, socket::Socket};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::exit;
 use std::rc::Rc;
 use std::{env, process::Command, time::Duration};
 
 mod ctrl;
 mod desktopstat;
+mod gamepad;
 mod lockscreen;
 mod notifications;
 mod osd;
@@ -381,6 +382,19 @@ fn spawn_battery_watcher(interval: Duration) -> std::sync::mpsc::Receiver<Option
     rx
 }
 
+fn set_pad_state(btn: &Button, enabled: bool) {
+    btn.set_tooltip_text(Some(if enabled {
+        "Disable desktop control using controller"
+    } else {
+        "Enable desktop control using controller"
+    }));
+    if enabled {
+        btn.add_css_class("padOn");
+    } else {
+        btn.remove_css_class("padOn");
+    }
+}
+
 fn spawn_lockscreen_process() {
     let exe = match env::current_exe() {
         Ok(exe) => exe,
@@ -544,7 +558,7 @@ fn coping_with(app: &Application) {
 
     let network = Button::new();
     network.set_child(Some(&net_image));
-    network.set_css_classes(&["netBtn"]);
+    network.set_css_classes(&["capBtn"]);
     network.set_has_tooltip(true);
     network.set_tooltip_text(Some("Connecting..."));
 
@@ -588,7 +602,7 @@ fn coping_with(app: &Application) {
     baty_magy.set_icon_size(gtk4::IconSize::Normal);
 
     let battery = Button::builder()
-        .css_classes(["batBtn"])
+        .css_classes(["capBtn"])
         .has_tooltip(true)
         .child(&baty_magy)
         .margin_end(5)
@@ -1542,6 +1556,74 @@ fn coping_with(app: &Application) {
     let c_tna = GtkBox::new(Orientation::Horizontal, 5);
 
     c_tna.append(&clippy);
+
+    let pad_img = Image::from_icon_name("input-gaming-symbolic");
+    pad_img.set_icon_size(gtk4::IconSize::Normal);
+    let pad_btn = Button::builder()
+        .css_classes(["capBtn"])
+        .child(&pad_img)
+        .has_tooltip(true)
+        .visible(false)
+        .build();
+    set_pad_state(&pad_btn, false);
+    c_tna.append(&pad_btn);
+    {
+        let mapper = Rc::new(RefCell::new(gamepad::Mapper::new()));
+
+        {
+            let mapper = mapper.clone();
+            app.connect_shutdown(move |_| mapper.borrow_mut().stop_blocking());
+        }
+
+        {
+            let mapper = mapper.clone();
+            pad_btn.connect_clicked(move |btn| {
+                let mut m = mapper.borrow_mut();
+                if m.is_running() {
+                    m.stop();
+                    set_pad_state(btn, false);
+                    btn.set_sensitive(false);
+                } else if !m.is_stopping() {
+                    match m.start() {
+                        Ok(()) => set_pad_state(btn, true),
+                        Err(e) => {
+                            eprintln!("gamepad: cannot start {}: {}", gamepad::MAPPER_SCRIPT, e)
+                        }
+                    }
+                }
+            });
+        }
+
+        let pad_rx = gamepad::spawn_gamepad_watcher();
+        let pad_btn_c = pad_btn.clone();
+        let connected = Cell::new(false);
+        let shown_on = Cell::new(false);
+        glib::timeout_add_local(Duration::from_millis(500), move || {
+            let mut m = mapper.borrow_mut();
+
+            while let Ok(now) = pad_rx.try_recv() {
+                if now != connected.get() {
+                    connected.set(now);
+                    pad_btn_c.set_visible(now);
+                    if !now && m.is_running() {
+                        m.stop();
+                    }
+                }
+            }
+
+            let on = m.is_running();
+            if on != shown_on.get() {
+                shown_on.set(on);
+                set_pad_state(&pad_btn_c, on);
+            }
+            let ready = !m.is_stopping();
+            if ready != pad_btn_c.is_sensitive() {
+                pad_btn_c.set_sensitive(ready);
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
     c_tna.append(&time_and_actions);
 
     time_capsule.append(&cos);
