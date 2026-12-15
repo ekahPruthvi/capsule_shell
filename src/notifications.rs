@@ -1,30 +1,104 @@
 use gtk4::glib::clone;
 use gtk4::{
-    ApplicationWindow, Box as GtkBox, Button, Image, Label, Revealer, ScrolledWindow, glib,
-    prelude::*,
+    ApplicationWindow, Box as GtkBox, Button, Entry, GestureClick, Image, Label, Revealer,
+    ScrolledWindow, glib, prelude::*,
 };
-use gtk4_layer_shell::LayerShell;
+use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell};
 use rodio::{Decoder, OutputStream, Sink};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use zbus::connection::Builder;
 
+const NOTI_PATH: &str = "/org/freedesktop/Notifications";
+const NOTI_IFACE: &str = "org.freedesktop.Notifications";
+const INLINE_REPLY_KEY: &str = "inline-reply";
+
 #[derive(Debug, Clone)]
 pub struct Notification {
-    pub _id: u32,
+    pub id: u32,
     pub app_name: String,
     pub summary: String,
     pub body: String,
     pub icon: String,
     pub _timestamp: std::time::Instant,
-    pub _actions: Vec<String>,
+    pub actions: Vec<(String, String)>,
+    pub internal: bool,
+}
+
+impl Notification {
+    fn reply_placeholder(&self) -> Option<String> {
+        self.actions
+            .iter()
+            .find(|(k, _)| k == INLINE_REPLY_KEY)
+            .map(|(_, l)| {
+                if l.trim().is_empty() {
+                    "Reply…".to_string()
+                } else {
+                    l.clone()
+                }
+            })
+    }
+}
+
+enum SignalEvent {
+    ActionInvoked { id: u32, key: String },
+    Replied { id: u32, text: String },
+}
+
+#[derive(Clone)]
+pub struct NotifHandle {
+    notif_tx: mpsc::UnboundedSender<Notification>,
+    signal_tx: mpsc::UnboundedSender<SignalEvent>,
+    next_id: Arc<AtomicU32>,
+}
+
+impl NotifHandle {
+    pub fn notify_local(
+        &self,
+        app_name: &str,
+        summary: &str,
+        body: &str,
+        icon: &str,
+        actions: &[(&str, &str)],
+    ) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let _ = self.notif_tx.send(Notification {
+            id,
+            app_name: app_name.to_string(),
+            summary: summary.to_string(),
+            body: body.to_string(),
+            icon: icon.to_string(),
+            _timestamp: std::time::Instant::now(),
+            actions: actions
+                .iter()
+                .map(|(k, l)| (k.to_string(), l.to_string()))
+                .collect(),
+            internal: true,
+        });
+    }
+
+    fn action_invoked(&self, id: u32, key: &str) {
+        let _ = self.signal_tx.send(SignalEvent::ActionInvoked {
+            id,
+            key: key.to_string(),
+        });
+    }
+
+    fn replied(&self, id: u32, text: &str) {
+        let _ = self.signal_tx.send(SignalEvent::Replied {
+            id,
+            text: text.to_string(),
+        });
+    }
 }
 
 struct LastNotiGroup {
@@ -32,11 +106,12 @@ struct LastNotiGroup {
     details_vbox: GtkBox,
     scroller: ScrolledWindow,
     body_label: Label,
+    notif: Rc<RefCell<Notification>>,
 }
 
 struct NotificationServer {
     sender: mpsc::UnboundedSender<Notification>,
-    next_id: std::sync::atomic::AtomicU32,
+    next_id: Arc<AtomicU32>,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
@@ -48,13 +123,11 @@ impl NotificationServer {
         app_icon: &str,
         summary: &str,
         body: &str,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
         _expire_timeout: i32,
     ) -> u32 {
-        let _id = self
-            .next_id
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
 
         let icon = if !app_icon.is_empty() {
             app_icon.to_string()
@@ -66,22 +139,34 @@ impl NotificationServer {
             app_name.to_lowercase()
         };
 
+        let actions: Vec<(String, String)> = actions
+            .chunks(2)
+            .filter(|c| c.len() == 2)
+            .map(|c| (c[0].clone(), c[1].clone()))
+            .collect();
+
         let notif = Notification {
-            _id,
+            id,
             app_name: app_name.to_string(),
             summary: summary.to_string(),
             body: body.to_string(),
             icon,
             _timestamp: std::time::Instant::now(),
-            _actions,
+            actions,
+            internal: false,
         };
 
         let _ = self.sender.send(notif);
-        _id
+        id
     }
 
     async fn get_capabilities(&self) -> Vec<String> {
-        return vec!["body".into(), "persistence".into()];
+        return vec![
+            "body".into(),
+            "persistence".into(),
+            "actions".into(),
+            "inline-reply".into(),
+        ];
     }
 
     async fn get_server_information(&self) -> (&str, &str, &str, &str) {
@@ -224,8 +309,16 @@ fn is_it_dnd() -> String {
     dnd
 }
 
-pub fn spawn_messaging_daemon() -> UnboundedReceiver<Notification> {
+pub fn spawn_messaging_daemon() -> (UnboundedReceiver<Notification>, NotifHandle) {
     let (tx, rx) = mpsc::unbounded_channel();
+    let (signal_tx, mut signal_rx) = mpsc::unbounded_channel::<SignalEvent>();
+    let next_id = Arc::new(AtomicU32::new(1));
+
+    let handle = NotifHandle {
+        notif_tx: tx.clone(),
+        signal_tx,
+        next_id: next_id.clone(),
+    };
 
     std::thread::spawn(move || {
         tokio::runtime::Runtime::new()
@@ -233,24 +326,51 @@ pub fn spawn_messaging_daemon() -> UnboundedReceiver<Notification> {
             .block_on(async move {
                 let server = NotificationServer {
                     sender: tx,
-                    next_id: std::sync::atomic::AtomicU32::new(1),
+                    next_id,
                 };
 
-                let _conn = Builder::session()
+                let conn = Builder::session()
                     .expect("dbus session")
-                    .name("org.freedesktop.Notifications")
+                    .name(NOTI_IFACE)
                     .expect("dbus name")
-                    .serve_at("/org/freedesktop/Notifications", server)
+                    .serve_at(NOTI_PATH, server)
                     .expect("serve_at")
                     .build()
                     .await
                     .expect("dbus connection");
 
+                while let Some(ev) = signal_rx.recv().await {
+                    let res = match ev {
+                        SignalEvent::ActionInvoked { id, key } => {
+                            conn.emit_signal(
+                                None::<&str>,
+                                NOTI_PATH,
+                                NOTI_IFACE,
+                                "ActionInvoked",
+                                &(id, key.as_str()),
+                            )
+                            .await
+                        }
+                        SignalEvent::Replied { id, text } => {
+                            conn.emit_signal(
+                                None::<&str>,
+                                NOTI_PATH,
+                                NOTI_IFACE,
+                                "NotificationReplied",
+                                &(id, text.as_str()),
+                            )
+                            .await
+                        }
+                    };
+                    if let Err(e) = res {
+                        eprintln!("[notifications] failed to emit signal: {e}");
+                    }
+                }
                 std::future::pending::<()>().await;
             });
     });
 
-    rx
+    (rx, handle)
 }
 
 fn play_notification_sound() {
@@ -271,6 +391,209 @@ fn play_notification_sound() {
                 }
             }
         });
+    }
+}
+
+struct ActionCtx {
+    app: gtk4::Application,
+    handle: NotifHandle,
+    on_internal: Rc<dyn Fn(&str)>,
+    dialog: RefCell<Option<ApplicationWindow>>,
+}
+
+impl ActionCtx {
+    fn invoke(&self, n: &Notification, key: &str) {
+        if n.internal {
+            (self.on_internal)(key);
+        } else {
+            self.handle.action_invoked(n.id, key);
+        }
+    }
+
+    fn reply(&self, n: &Notification, text: &str) {
+        if !n.internal {
+            self.handle.replied(n.id, text);
+        }
+    }
+
+    fn open_dialog(self: &Rc<Self>, n: &Notification) {
+        if let Some(old) = self.dialog.borrow_mut().take() {
+            old.close();
+        }
+
+        let win = ApplicationWindow::builder()
+            .application(&self.app)
+            .title("capsuleD")
+            .build();
+        win.init_layer_shell();
+        win.set_namespace(Some("notification-dialog"));
+        win.set_layer(Layer::Overlay);
+        win.set_keyboard_mode(KeyboardMode::OnDemand);
+        win.remove_css_class("background");
+
+        let root = GtkBox::new(gtk4::Orientation::Vertical, 10);
+        root.set_css_classes(&["capDialog"]);
+        root.set_width_request(420);
+
+        let header = GtkBox::new(gtk4::Orientation::Horizontal, 8);
+        let icon = Image::new();
+        icon.set_pixel_size(28);
+        icon.set_css_classes(&["notiIcon"]);
+        let theme_has_icon = gtk4::gdk::Display::default()
+            .map(|d| gtk4::IconTheme::for_display(&d).has_icon(&n.icon))
+            .unwrap_or(false);
+        if theme_has_icon {
+            icon.set_icon_name(Some(&n.icon));
+        } else {
+            icon.set_from_file(Some("/var/lib/cynager/icons/noti.svg"));
+        }
+        let app_label = Label::builder()
+            .label(if n.app_name.trim().is_empty() {
+                "Notification"
+            } else {
+                &n.app_name
+            })
+            .selectable(false)
+            .css_classes(["appName"])
+            .halign(gtk4::Align::Start)
+            .hexpand(true)
+            .build();
+        header.append(&icon);
+        header.append(&app_label);
+        root.append(&header);
+
+        let summary = Label::builder()
+            .label(&n.summary)
+            .css_classes(["notificationAllLabelSummary"])
+            .wrap(true)
+            .wrap_mode(gtk4::pango::WrapMode::WordChar)
+            .max_width_chars(45)
+            .halign(gtk4::Align::Start)
+            .xalign(0.0)
+            .selectable(false)
+            .build();
+        root.append(&summary);
+
+        let clean = clean_body(&n.body);
+        if !clean.is_empty() {
+            let body = Label::builder()
+                .label(&clean)
+                .css_classes(["notificationAllLabelBody"])
+                .wrap(true)
+                .wrap_mode(gtk4::pango::WrapMode::WordChar)
+                .max_width_chars(45)
+                .halign(gtk4::Align::Start)
+                .xalign(0.0)
+                .selectable(false)
+                .build();
+            let scroller = ScrolledWindow::builder()
+                .hscrollbar_policy(gtk4::PolicyType::Never)
+                .vscrollbar_policy(gtk4::PolicyType::Automatic)
+                .propagate_natural_height(true)
+                .max_content_height(300)
+                .css_classes(["noscroller"])
+                .child(&body)
+                .build();
+            root.append(&scroller);
+        }
+
+        let mut reply_entry: Option<Entry> = None;
+        if let Some(placeholder) = n.reply_placeholder() {
+            let row = GtkBox::new(gtk4::Orientation::Horizontal, 6);
+            let entry = Entry::builder()
+                .placeholder_text(&placeholder)
+                .hexpand(true)
+                .css_classes(["netPwEntry"])
+                .build();
+            let send = Button::builder()
+                .label("Send")
+                .css_classes(["notiDialogBtn", "notiSendBtn"])
+                .build();
+            send.set_cursor_from_name(Some("pointer"));
+
+            let do_send: Rc<dyn Fn()> = {
+                let ctx = Rc::clone(self);
+                let n = n.clone();
+                let entry = entry.clone();
+                let win = win.clone();
+                Rc::new(move || {
+                    let text = entry.text().trim().to_string();
+                    if text.is_empty() {
+                        return;
+                    }
+                    ctx.reply(&n, &text);
+                    win.close();
+                })
+            };
+            {
+                let do_send = do_send.clone();
+                entry.connect_activate(move |_| do_send());
+            }
+            send.connect_clicked(move |_| do_send());
+
+            row.append(&entry);
+            row.append(&send);
+            root.append(&row);
+            reply_entry = Some(entry);
+        }
+
+        let btn_row = GtkBox::new(gtk4::Orientation::Horizontal, 6);
+        btn_row.set_halign(gtk4::Align::End);
+        for (key, label) in n.actions.iter().filter(|(k, _)| k != INLINE_REPLY_KEY) {
+            let text = if !label.trim().is_empty() {
+                label.as_str()
+            } else if key == "default" {
+                "Open"
+            } else {
+                key.as_str()
+            };
+            let btn = Button::builder()
+                .label(text)
+                .css_classes(["netPwBtn", "netPwConnect"])
+                .build();
+            btn.set_cursor_from_name(Some("pointer"));
+            let ctx = Rc::clone(self);
+            let n = n.clone();
+            let key = key.clone();
+            let win = win.clone();
+            btn.connect_clicked(move |_| {
+                ctx.invoke(&n, &key);
+                win.close();
+            });
+            btn_row.append(&btn);
+        }
+        let close = Button::builder()
+            .label("Close")
+            .css_classes(["netPwBtn"])
+            .build();
+        close.set_cursor_from_name(Some("pointer"));
+        {
+            let win = win.clone();
+            close.connect_clicked(move |_| win.close());
+        }
+        btn_row.append(&close);
+        root.append(&btn_row);
+
+        let keys = gtk4::EventControllerKey::new();
+        {
+            let win = win.clone();
+            keys.connect_key_pressed(move |_, key, _, _| {
+                if key == gtk4::gdk::Key::Escape {
+                    win.close();
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            });
+        }
+        win.add_controller(keys);
+
+        win.set_child(Some(&root));
+        win.present();
+        if let Some(e) = reply_entry {
+            e.grab_focus();
+        }
+        *self.dialog.borrow_mut() = Some(win);
     }
 }
 
@@ -329,7 +652,35 @@ pub fn connect_notifications_to_dock(
     badge: &Label,
     badge_head: &Label,
     noti_all: &GtkBox,
+    handle: NotifHandle,
+    on_internal: Rc<dyn Fn(&str)>,
 ) {
+    let ctx = Rc::new(ActionCtx {
+        app: main_window
+            .application()
+            .expect("[notifications] main window has no application"),
+        handle,
+        on_internal,
+        dialog: RefCell::new(None),
+    });
+    let current: Rc<RefCell<Option<Notification>>> = Rc::new(RefCell::new(None));
+    for w in [
+        badge.clone().upcast::<gtk4::Widget>(),
+        badge_head.clone().upcast::<gtk4::Widget>(),
+    ] {
+        let click = GestureClick::new();
+        let ctx = Rc::clone(&ctx);
+        let current = Rc::clone(&current);
+        click.connect_released(move |_, _, _, _| {
+            let n = current.borrow().clone();
+            if let Some(n) = n {
+                ctx.open_dialog(&n);
+            }
+        });
+        w.add_controller(click);
+        w.set_cursor_from_name(Some("pointer"));
+    }
+
     let history: Rc<RefCell<VecDeque<Notification>>> =
         Rc::new(RefCell::new(VecDeque::with_capacity(50)));
 
@@ -337,8 +688,8 @@ pub fn connect_notifications_to_dock(
     let is_expanded: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let current_width: Rc<Cell<f64>> = Rc::new(Cell::new(300.0));
     let last_group: Rc<RefCell<Option<LastNotiGroup>>> = Rc::new(RefCell::new(None));
-    let ctx = gtk4::glib::MainContext::default();
-    ctx.spawn_local(clone!(
+    let main_ctx = gtk4::glib::MainContext::default();
+    main_ctx.spawn_local(clone!(
         #[strong]
         noti_capsule,
         #[strong]
@@ -355,6 +706,10 @@ pub fn connect_notifications_to_dock(
         badge_head,
         #[strong]
         noti_all,
+        #[strong]
+        ctx,
+        #[strong]
+        current,
         async move {
             while let Some(notif) = rx.recv().await {
                 {
@@ -387,6 +742,8 @@ pub fn connect_notifications_to_dock(
                 badge_head.set_text(&format!("{}", notif.summary));
                 badge.set_text(&format!("{}", notif.body));
 
+                *current.borrow_mut() = Some(notif.clone());
+
                 play_notification_sound();
 
                 let is_duplicate = last_group
@@ -400,6 +757,7 @@ pub fn connect_notifications_to_dock(
                 if is_duplicate {
                     if let Some(group) = last_group.borrow().as_ref() {
                         group.body_label.set_text(&clean.replace('\n', " "));
+                        *group.notif.borrow_mut() = notif.clone();
 
                         let grouped_label = Label::new(Some(&clean));
                         grouped_label.set_css_classes(&["notificationAllLabelBody"]);
@@ -534,6 +892,19 @@ pub fn connect_notifications_to_dock(
                     delete_btn.set_halign(gtk4::Align::End);
                     delete_btn.set_cursor_from_name(Some("pointer"));
 
+                    let row_notif = Rc::new(RefCell::new(notif.clone()));
+                    {
+                        let click = GestureClick::new();
+                        let ctx = Rc::clone(&ctx);
+                        let row_notif = Rc::clone(&row_notif);
+                        click.connect_released(move |_, _, _, _| {
+                            let n = row_notif.borrow().clone();
+                            ctx.open_dialog(&n);
+                        });
+                        noti_row.add_controller(click);
+                        noti_row.set_cursor_from_name(Some("pointer"));
+                    }
+
                     noti_row.append(&notification_icon);
                     noti_row.append(&noti_label_all);
                     noti_row.append(&delete_btn);
@@ -581,6 +952,7 @@ pub fn connect_notifications_to_dock(
                         details_vbox,
                         scroller,
                         body_label: noti_label_bod,
+                        notif: row_notif,
                     });
                 }
 
@@ -656,12 +1028,14 @@ pub fn connect_notifications_to_dock(
                     let cos_btn_hide = cos_btn.clone();
                     let badge_hide = badge.clone();
                     let badgeh_hide = badge_head.clone();
+                    let current_hide = Rc::clone(&current);
 
                     glib::timeout_add_local(std::time::Duration::from_millis(10000), move || {
                         let remaining = pending_count_hide.get().saturating_sub(1);
                         pending_count_hide.set(remaining);
 
                         if remaining == 0 {
+                            *current_hide.borrow_mut() = None;
                             badgeh_hide.set_text("");
                             badge_hide.set_text("");
                             app_img_hide.set_from_file(Some("/var/lib/cynager/icons/cos.svg"));

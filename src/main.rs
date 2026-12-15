@@ -409,7 +409,7 @@ fn spawn_lockscreen_process() {
 }
 
 fn coping_with(app: &Application) {
-    let rx = notifications::spawn_messaging_daemon();
+    let (rx, noti_handle) = notifications::spawn_messaging_daemon();
 
     let css = CssProvider::new();
     let home_dir = env::var("HOME").unwrap_or_else(|_| ".".to_string());
@@ -1567,9 +1567,8 @@ fn coping_with(app: &Application) {
         .build();
     set_pad_state(&pad_btn, false);
     c_tna.append(&pad_btn);
+    let mapper = Rc::new(RefCell::new(gamepad::Mapper::new()));
     {
-        let mapper = Rc::new(RefCell::new(gamepad::Mapper::new()));
-
         {
             let mapper = mapper.clone();
             app.connect_shutdown(move |_| mapper.borrow_mut().stop_blocking());
@@ -1595,18 +1594,42 @@ fn coping_with(app: &Application) {
         }
 
         let pad_rx = gamepad::spawn_gamepad_watcher();
+        let mapper_poll = mapper.clone();
+        let noti_h = noti_handle.clone();
         let pad_btn_c = pad_btn.clone();
         let connected = Cell::new(false);
         let shown_on = Cell::new(false);
         glib::timeout_add_local(Duration::from_millis(500), move || {
-            let mut m = mapper.borrow_mut();
+            let mut m = mapper_poll.borrow_mut();
 
             while let Ok(now) = pad_rx.try_recv() {
                 if now != connected.get() {
                     connected.set(now);
                     pad_btn_c.set_visible(now);
-                    if !now && m.is_running() {
+                    let was_on = m.is_running();
+                    if !now && was_on {
                         m.stop();
+                    }
+                    if now {
+                        noti_h.notify_local(
+                            gamepad::NOTI_APP,
+                            "Controller detected",
+                            "cynageOS supports desktop control using this controller (click to enable).",
+                            "input-gaming-symbolic",
+                            &[(gamepad::ACTION_ENABLE, "Enable")],
+                        );
+                    } else {
+                        noti_h.notify_local(
+                            gamepad::NOTI_APP,
+                            "Controller disconnected",
+                            if was_on {
+                                "Desktop control using the controller was turned off."
+                            } else {
+                                ""
+                            },
+                            "input-gaming-symbolic",
+                            &[],
+                        );
                     }
                 }
             }
@@ -1623,6 +1646,25 @@ fn coping_with(app: &Application) {
             glib::ControlFlow::Continue
         });
     }
+
+    let on_noti_action: Rc<dyn Fn(&str)> = {
+        let mapper = mapper.clone();
+        let pad_btn = pad_btn.clone();
+        Rc::new(move |key: &str| {
+            if key != gamepad::ACTION_ENABLE || !pad_btn.is_visible() {
+                return;
+            }
+            let mut m = mapper.borrow_mut();
+            if !m.is_running() && !m.is_stopping() {
+                match m.start() {
+                    Ok(()) => set_pad_state(&pad_btn, true),
+                    Err(e) => {
+                        eprintln!("gamepad: cannot start {}: {}", gamepad::MAPPER_SCRIPT, e)
+                    }
+                }
+            }
+        })
+    };
 
     c_tna.append(&time_and_actions);
 
@@ -1714,6 +1756,8 @@ fn coping_with(app: &Application) {
         &badge,
         &badge_head,
         &noti_boxy_inner_notifications_all,
+        noti_handle.clone(),
+        on_noti_action,
     );
     osd::connect_osd_to_dock(&osd, &osd_revealer, &osd_capsule, &osd_window, &lbl);
 

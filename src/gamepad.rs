@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 
 pub const MAPPER_SCRIPT: &str = "/var/lib/cynager/helper/mapper.py";
 
+pub const NOTI_APP: &str = "cynide";
+pub const ACTION_ENABLE: &str = "enable";
+
 const INPUT_DIR: &str = "/dev/input";
 const FALLBACK_RESCAN_MS: i32 = 10_000;
 const NO_INOTIFY_RESCAN: Duration = Duration::from_secs(3);
