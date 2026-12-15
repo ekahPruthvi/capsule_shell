@@ -352,6 +352,10 @@
     font-size: 12px;
     font-weight: 500;
     color: rgb(210, 210, 210);
+    padding: 10px;
+    background-color: #ffffff14;
+    border-radius: 10px;
+    transition: background-color 400ms cubic-bezier(0.4, 0.0, 0.2, 1);
 }
 
 .appName{
@@ -408,18 +412,6 @@
 }
 
 .notiScroller scrollbar slider:hover {
-    background-color: transparent;
-}
-
-.noscroller {
-    all: unset;
-    border-radius: 20px;
-}
-
-.noscroller trough {
-    background-color: transparent;
-}
-.noscroller trough:hover {
     background-color: transparent;
 }
 
@@ -910,25 +902,17 @@ calendar.view > grid > label:selected {
     background-color: #b8bdaa;
 }
 
-.netBtn {
+.capBtn {
     all: unset;
     padding: 10px;
     background-color: transparent;
 }
 
-.netBtn:active {
+.capBtn:active {
     animation: jigglhehe 1s 1 linear;
 }
 
-.batBtn {
-    all: unset;
-    padding: 10px;
-    background-color: transparent;
-}
-
-.batBtn:active {
-    animation: jigglhehe 1s 1 linear;
-}
+.capBtn.padOn { background-color: #ffffff30; border-radius: 12px; }
 
 .ctrlBtnL {
     all: unset;
@@ -1155,7 +1139,7 @@ scale slider:active {
     color: rgb(255, 255, 255);
 }
 
-.NetPasswordDialog {
+.capDialog {
     all: unset;
     min-width: 40px;
     padding: 20px;
@@ -1473,6 +1457,51 @@ switch:disabled > slider {
     box-shadow: rgba(0, 0, 0, 0.24) 0px 3px 8px;
 }
 
+.workspaceBox {
+    background-color: rgba(34, 34, 34, 0.559);
+    border: 2px solid transparent;
+    background-image: linear-gradient(rgb(29, 29, 29), rgb(29, 29, 29)),
+                        linear-gradient(0deg, rgb(43, 43, 43), rgba(94, 94, 94, 0.686));
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+    padding: 15px;
+    border-radius: 32px;
+}
+
+.miniWorkspaceList { padding: 4px; }
+.workspaceScroller { background: transparent; border: none; }
+.miniWorkspace {
+    border: 1px solid alpha(#ffffff, 0.10);
+    background-color: rgb(207, 207, 207);
+    border-radius: 10px;
+    padding: 4px 6px 6px 6px;
+}
+.miniWorkspaceFocused { border-color: alpha(#ffffff, 0.25);}
+.miniWorkspaceDrop {
+    border-color: alpha(#7dffb0, 0.95);
+    background-color: alpha(#1d3a2a, 0.92);
+}
+.miniWorkspaceLabel { font-size: 10px; color: alpha(#181818, 8.0); }
+.miniWindow {
+    all: unset;
+    padding: 20px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background-image: linear-gradient(rgb(24, 24, 24), rgb(24, 24, 24)),
+                        linear-gradient(0deg, rgb(9, 9, 9), rgba(61, 61, 61, 0.686));
+    background-origin: border-box;
+    background-clip: padding-box, border-box;
+    box-shadow: rgba(0, 0, 0, 0.24) 0px 3px 8px;
+}
+.miniWindowFocused {
+    background-color: #2d456e;
+    border-color: #9dbfff;
+}
+.miniWindowDragging {
+    background-color: #3a4353;
+    border-color: #b6d0ff;
+}
+
 .dockBtn {
     all: unset;
     border-radius: 20px;
@@ -1585,12 +1614,12 @@ switch:disabled > slider {
     color: transparent;
 }
 
-.noscroller slider {
+.netListScroll slider {
     background-color: transparent;
     border: 2px solid transparent;
 }
 
-.noscroller slider:hover {
+.netListScroll slider:hover {
     background-color: transparent;
 }
 
@@ -1681,9 +1710,6 @@ switch:disabled > slider {
 }
 
 
-
-/* Lockscreen - clock is styled as the time capsule, scaled up */
-
 .lockCapsule {
     all: unset;
     outline-style: none;
@@ -1697,7 +1723,7 @@ switch:disabled > slider {
 }
 
 .lockPill {
-    background-color: rgba(255, 255, 255, 0.056);
+    /*background-color: rgba(255, 255, 255, 0.056);*/
     border-radius: 999px;
 }
 

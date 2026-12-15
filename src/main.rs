@@ -1406,13 +1406,41 @@ fn coping_with(app: &Application) {
         let drop_target = gtk4::DropTarget::builder()
             .actions(gtk4::gdk::DragAction::COPY | gtk4::gdk::DragAction::MOVE)
             .build();
-        drop_target.set_types(&[gtk4::gio::File::static_type(), glib::Type::STRING]);
+        drop_target.set_types(&[
+            gtk4::gdk::FileList::static_type(),
+            gtk4::gio::File::static_type(),
+            glib::Type::STRING,
+        ]);
 
         let clippy_drop = clippy.clone();
         let items_box_drop = clippy_row.clone();
         let items_drop = clippy_items.clone();
         let master_drop = clippy_master.clone();
         drop_target.connect_drop(move |_, value, _, _| {
+            if let Ok(file_list) = value.get::<gtk4::gdk::FileList>() {
+                let files = file_list.files();
+                if !files.is_empty() {
+                    for file in files {
+                        let uri = file.uri().to_string();
+                        if !uri.is_empty() {
+                            add_file_to_clippy(
+                                &clippy_drop,
+                                &items_box_drop,
+                                &items_drop,
+                                &master_drop,
+                                &uri,
+                            );
+                        } else {
+                            clippy_drop.add_css_class("nooclip");
+                        }
+                    }
+                } else {
+                    clippy_drop.add_css_class("nooclip");
+                }
+                clippy_drop.remove_css_class("clippy");
+                clippy_drop.set_width_request(5);
+                return true;
+            }
             if let Ok(file) = value.get::<gtk4::gio::File>() {
                 let uri = file.uri().to_string();
                 if !uri.is_empty() {
@@ -1426,7 +1454,8 @@ fn coping_with(app: &Application) {
                 } else {
                     clippy_drop.add_css_class("nooclip");
                 }
-                clippy_drop.set_width_request(50);
+                clippy_drop.remove_css_class("clippy");
+                clippy_drop.set_width_request(5);
                 return true;
             }
             if let Ok(text) = value.get::<String>() {
@@ -1487,7 +1516,8 @@ fn coping_with(app: &Application) {
                 }
 
                 if handled {
-                    clippy_drop.set_width_request(50);
+                    clippy_drop.remove_css_class("clippy");
+                    clippy_drop.set_width_request(5);
                     return true;
                 }
             }
@@ -1495,10 +1525,15 @@ fn coping_with(app: &Application) {
         });
 
         let clippy_motion = clippy.clone();
+        let clippy_motion_leave = clippy.clone();
         drop_target.connect_enter(move |_, _, _| {
             clippy_motion.set_width_request(100);
             clippy_motion.add_css_class("clippy");
             gtk4::gdk::DragAction::COPY
+        });
+        drop_target.connect_leave(move |_| {
+            clippy_motion_leave.remove_css_class("clippy");
+            clippy_motion_leave.set_width_request(5);
         });
 
         clippy.add_controller(drop_target);
@@ -1528,7 +1563,7 @@ fn coping_with(app: &Application) {
         drop_bin.connect_drop(move |_, _value, _, _| {
             let dragged = CLIPPY_DRAG.with(|d| std::mem::take(&mut *d.borrow_mut()));
             if dragged.is_empty() {
-                return false; // something from outside clippy, ignore
+                return false;
             }
             for b in &dragged {
                 items_box_b.remove(b);
