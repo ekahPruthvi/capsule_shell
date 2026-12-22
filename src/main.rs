@@ -1,4 +1,5 @@
 use chrono::Local;
+use cyri_ipc::{Action, PositionChange, Request, Response, WorkspaceReferenceArg, socket::Socket};
 use gtk4::gdk::Display;
 use gtk4::gio::File;
 use gtk4::{
@@ -7,7 +8,6 @@ use gtk4::{
 };
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use libc;
-use niri_ipc::{Action, PositionChange, Request, Response, WorkspaceReferenceArg, socket::Socket};
 use std::cell::{Cell, RefCell};
 use std::process::exit;
 use std::rc::Rc;
@@ -2003,13 +2003,13 @@ fn coping_with(app: &Application) {
                     if current_col != Some(col) {
                         current_col = Some(col);
                         send_action(Action::FocusWindow { id: w.id });
-                        send_action(Action::MoveColumnToIndex { index: col });
+                        send_action(Action::MoveColumnToIndex { index: col, focus: true });
                     } else {
                         let row = w.row_index.unwrap_or(1);
                         send_action(Action::FocusWindow { id: w.id });
                         send_action(Action::ConsumeWindowIntoColumn {});
                         for _ in 1..row {
-                            send_action(Action::MoveWindowUp {});
+                            send_action(Action::MoveWindowUp { focus: true });
                         }
                     }
                 }
@@ -2031,6 +2031,7 @@ fn coping_with(app: &Application) {
 
                 send_action(Action::FocusWorkspace {
                     reference: WorkspaceReferenceArg::Index(1),
+                    skip_animation: false,
                 });
                 if let Some(fid) = *focused_clone.borrow() {
                     send_action(Action::FocusWindow { id: fid });

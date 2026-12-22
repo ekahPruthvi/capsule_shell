@@ -41,9 +41,9 @@ This page documents the module's current implementation.
 
 **Role:** This function is part of the `altdock` module. Review its body for the exact control flow, error handling, and side effects.
 
-#### `get_niri_windows_map`
+#### `get_cyri_windows_map`
 
-**Signature (abridged):** `fn get_niri_windows_map() -> HashMap<u64, NiriWindow> {`
+**Signature (abridged):** `fn get_cyri_windows_map() -> HashMap<u64, NiriWindow> {`
 
 **Role:** This function is part of the `altdock` module. Review its body for the exact control flow, error handling, and side effects.
 
@@ -89,9 +89,9 @@ This page documents the module's current implementation.
 
 **Role:** This function is part of the `altdock` module. Review its body for the exact control flow, error handling, and side effects.
 
-#### `spawn_niri_watcher`
+#### `spawn_cyri_watcher`
 
-**Signature (abridged):** `pub fn spawn_niri_watcher() -> std::sync::mpsc::Receiver<Vec<NiriWindow>> {`
+**Signature (abridged):** `pub fn spawn_cyri_watcher() -> std::sync::mpsc::Receiver<Vec<NiriWindow>> {`
 
 **Role:** This function is part of the `altdock` module. Review its body for the exact control flow, error handling, and side effects.
 

@@ -59,15 +59,15 @@ This page documents the module's current implementation.
 
 **Role:** This function is part of the `ssd` module. Review its body for the exact control flow, error handling, and side effects.
 
-#### `niri_action`
+#### `cyri_action`
 
-**Signature (abridged):** `fn niri_action(action: Action) {`
+**Signature (abridged):** `fn cyri_action(action: Action) {`
 
 **Role:** This function is part of the `ssd` module. Review its body for the exact control flow, error handling, and side effects.
 
-#### `niri_event_loop`
+#### `cyri_event_loop`
 
-**Signature (abridged):** `fn niri_event_loop(tx: mpsc::Sender<SsdEvent>) {`
+**Signature (abridged):** `fn cyri_event_loop(tx: mpsc::Sender<SsdEvent>) {`
 
 **Role:** This function is part of the `ssd` module. Review its body for the exact control flow, error handling, and side effects.
 
