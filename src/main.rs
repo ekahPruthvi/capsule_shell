@@ -9,6 +9,7 @@ use gtk4::{
 use gtk4_layer_shell::{Edge, Layer, LayerShell};
 use libc;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::process::exit;
 use std::rc::Rc;
 use std::{env, process::Command, time::Duration};
@@ -148,16 +149,11 @@ fn pin_to_monitor(window: &ApplicationWindow, monitor: Option<&gtk4::gdk::Monito
 #[derive(Clone)]
 struct WindowRecord {
     id: u64,
-    workspace_id: Option<u64>,
-    column_index: Option<usize>,
-    row_index: Option<usize>,
     is_floating: bool,
     float_x: Option<f64>,
     float_y: Option<f64>,
     float_w: i32,
     float_h: i32,
-    corner_x: Option<f64>,
-    corner_y: Option<f64>,
 }
 
 fn get_focused_window_id() -> Option<u64> {
@@ -166,6 +162,19 @@ fn get_focused_window_id() -> Option<u64> {
     };
     match sock.send(Request::FocusedWindow) {
         Ok(Ok(Response::FocusedWindow(Some(w)))) => Some(w.id),
+        _ => None,
+    }
+}
+
+fn get_focused_workspace() -> Option<(u64, u8)> {
+    let Ok(mut sock) = Socket::connect() else {
+        return None;
+    };
+    match sock.send(Request::Workspaces) {
+        Ok(Ok(Response::Workspaces(workspaces))) => workspaces
+            .into_iter()
+            .find(|w| w.is_focused)
+            .map(|w| (w.id, w.idx)),
         _ => None,
     }
 }
@@ -184,26 +193,17 @@ fn get_windows() -> Vec<WindowRecord> {
         Ok(Ok(Response::Windows(windows))) => windows
             .into_iter()
             .map(|w| {
-                let (column_index, row_index) = match w.layout.pos_in_scrolling_layout {
-                    Some((col, row)) => (Some(col), Some(row)),
-                    None => (None, None),
-                };
                 let (float_x, float_y) = match w.layout.tile_pos_in_workspace_view {
                     Some((x, y)) => (Some(x), Some(y)),
                     None => (None, None),
                 };
                 WindowRecord {
                     id: w.id,
-                    workspace_id: w.workspace_id,
-                    column_index,
-                    row_index,
                     is_floating: w.is_floating,
                     float_x,
                     float_y,
                     float_w: w.layout.window_size.0,
                     float_h: w.layout.window_size.1,
-                    corner_x: None,
-                    corner_y: None,
                 }
             })
             .collect(),
@@ -249,33 +249,79 @@ fn corner_hide_target(
     (tx, ty)
 }
 
+type FloatAnims = Rc<RefCell<HashMap<u64, u64>>>;
+
+fn get_floating_window_pos(win_id: u64) -> Option<(f64, f64)> {
+    get_windows().into_iter().find_map(|w| {
+        if w.id == win_id && w.is_floating {
+            match (w.float_x, w.float_y) {
+                (Some(x), Some(y)) => Some((x, y)),
+                _ => None,
+            }
+        } else {
+            None
+        }
+    })
+}
+
+// Animate a floating window to an absolute position in workspace-view
+// coordinates. Each call reads the real position from cyri as the start, so an
+// interrupted animation continues from the right place. cyri clamps windows
+// near the screen edge (`recompute_logical_pos` in
+// `../cyri/src/layout/floating.rs`), so the requested position can differ from
+// the real one. Starting from the real position keeps the return to the saved
+// original position exact.
 fn animate_float_window(
     win_id: u64,
-    from_x: f64,
-    from_y: f64,
     to_x: f64,
     to_y: f64,
-    on_done: impl Fn() + 'static,
+    anims: &FloatAnims,
 ) {
     const STEPS: u32 = 18;
     const TICK_MS: u64 = 16;
+
+    let Some((from_x, from_y)) = get_floating_window_pos(win_id) else {
+        return;
+    };
+
+    let generation = {
+        let mut map = anims.borrow_mut();
+        let entry = map.entry(win_id).or_insert(0);
+        *entry += 1;
+        *entry
+    };
+    let anims = anims.clone();
     let mut step = 0u32;
+    let mut prev_x = from_x;
+    let mut prev_y = from_y;
 
     glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
+        // A newer animation for this window replaced this one.
+        if anims.borrow().get(&win_id) != Some(&generation) {
+            return glib::ControlFlow::Break;
+        }
+
         step += 1;
         let progress = (step as f64 / STEPS as f64).min(1.0);
         let eased = progress * progress * (3.0 - 2.0 * progress);
-        let x = from_x + (to_x - from_x) * eased;
-        let y = from_y + (to_y - from_y) * eased;
+        let want_x = from_x + (to_x - from_x) * eased;
+        let want_y = from_y + (to_y - from_y) * eased;
 
+        // Relative moves are the same in workspace-view and working-area
+        // coordinates, so no coordinate offset is added.
         send_action(Action::MoveFloatingWindow {
             id: Some(win_id),
-            x: PositionChange::SetFixed(x),
-            y: PositionChange::SetFixed(y),
+            x: PositionChange::AdjustFixed(want_x - prev_x),
+            y: PositionChange::AdjustFixed(want_y - prev_y),
         });
+        prev_x = want_x;
+        prev_y = want_y;
 
         if step >= STEPS {
-            on_done();
+            let mut map = anims.borrow_mut();
+            if map.get(&win_id) == Some(&generation) {
+                map.remove(&win_id);
+            }
             glib::ControlFlow::Break
         } else {
             glib::ControlFlow::Continue
@@ -1919,6 +1965,7 @@ fn coping_with(app: &Application) {
 
     let records: Rc<RefCell<Vec<WindowRecord>>> = Rc::new(RefCell::new(vec![]));
     let focused_before_hide: Rc<RefCell<Option<u64>>> = Rc::new(RefCell::new(None));
+    let workspace_before_hide: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
 
     let hide_bus = HideBus::spawn();
 
@@ -1926,6 +1973,9 @@ fn coping_with(app: &Application) {
     let hide_bus_clone = hide_bus.clone();
     // let timendate_clone = timendate.clone(); this is for focus time mode
     let focused_clone = focused_before_hide.clone();
+    let workspace_clone = workspace_before_hide.clone();
+    let anims: FloatAnims = Rc::new(RefCell::new(HashMap::new()));
+    let anims_clone = anims.clone();
 
     let show = Image::from_file("/var/lib/cynager/icons/min.svg");
     show.set_icon_size(gtk4::IconSize::Normal);
@@ -1948,10 +1998,19 @@ fn coping_with(app: &Application) {
                 hide_bus_clone.set(true);
                 // timendate_clone.append(&show);
 
-                let screen = get_focused_output_size().unwrap_or((1920.0, 1080.0));
+                if let Some((ws_id, ws_idx)) = get_focused_workspace() {
+                    workspace_clone.set(Some(ws_id));
+                    if ws_idx != 1 {
+                        send_action(Action::FocusWorkspace {
+                            reference: WorkspaceReferenceArg::Index(1),
+                            skip_animation: false,
+                        });
+                    }
+                } else {
+                    workspace_clone.set(None);
+                }
 
-                let mut pending = wins.len();
-                let records_c2 = records_clone.clone();
+                let screen = get_focused_output_size().unwrap_or((1920.0, 1080.0));
 
                 for w in wins {
                     if w.is_floating {
@@ -1960,85 +2019,37 @@ fn coping_with(app: &Application) {
                         let (tx, ty) = corner_hide_target(
                             orig_x, orig_y, w.float_w, w.float_h, screen.0, screen.1,
                         );
-                        let wid = w.id;
-                        let wspace = w.workspace_id;
-                        let rc = records_c2.clone();
-                        animate_float_window(wid, orig_x, orig_y, tx, ty, move || {
-                            let mut recs = rc.borrow_mut();
-                            if let Some(rec) = recs.iter_mut().find(|r| r.id == wid) {
-                                rec.corner_x = Some(tx);
-                                rec.corner_y = Some(ty);
-                            }
-                            let _ = (wid, wspace);
-                        });
+                        animate_float_window(w.id, tx, ty, &anims_clone);
                     }
-                    let _ = pending;
-                    pending = pending.saturating_sub(1);
                 }
             } else {
                 let wins = records_clone.borrow().clone();
-                let screen = get_focused_output_size().unwrap_or((1920.0, 1080.0));
 
-                for w in &wins {
-                    let target = match w.workspace_id {
-                        Some(id) => WorkspaceReferenceArg::Id(id),
-                        None => WorkspaceReferenceArg::Index(1),
-                    };
-                    send_action(Action::MoveWindowToWorkspace {
-                        window_id: Some(w.id),
-                        reference: target,
-                        focus: false,
-                    });
-                }
-
-                let mut tiled: Vec<&WindowRecord> = wins
-                    .iter()
-                    .filter(|w| w.column_index.is_some() && !w.is_floating)
-                    .collect();
-                tiled.sort_by_key(|w| (w.column_index.unwrap(), w.row_index.unwrap_or(1)));
-
-                let mut current_col: Option<usize> = None;
-                for w in &tiled {
-                    let col = w.column_index.unwrap();
-                    if current_col != Some(col) {
-                        current_col = Some(col);
-                        send_action(Action::FocusWindow { id: w.id });
-                        send_action(Action::MoveColumnToIndex { index: col, focus: true });
-                    } else {
-                        let row = w.row_index.unwrap_or(1);
-                        send_action(Action::FocusWindow { id: w.id });
-                        send_action(Action::ConsumeWindowIntoColumn {});
-                        for _ in 1..row {
-                            send_action(Action::MoveWindowUp { focus: true });
-                        }
-                    }
-                }
-
+                // Windows were only hidden by switching workspace, so the tiled
+                // layout is still intact. Only floating windows moved.
                 for w in wins.iter().filter(|w| w.is_floating) {
-                    let orig_x = w.float_x.unwrap_or(screen.0 * 0.25);
-                    let orig_y = w.float_y.unwrap_or(screen.1 * 0.25);
-                    let corner_x = w.corner_x.unwrap_or(orig_x);
-                    let corner_y = w.corner_y.unwrap_or(orig_y);
-
-                    let wid = w.id;
-                    send_action(Action::MoveFloatingWindow {
-                        id: Some(wid),
-                        x: PositionChange::SetFixed(corner_x),
-                        y: PositionChange::SetFixed(corner_y),
-                    });
-                    animate_float_window(wid, corner_x, corner_y, orig_x, orig_y, || {});
+                    let orig_x = w.float_x.unwrap_or(0.0);
+                    let orig_y = w.float_y.unwrap_or(0.0);
+                    animate_float_window(w.id, orig_x, orig_y, &anims_clone);
                 }
 
-                send_action(Action::FocusWorkspace {
-                    reference: WorkspaceReferenceArg::Index(1),
-                    skip_animation: false,
-                });
+                match workspace_clone.get() {
+                    Some(id) => send_action(Action::FocusWorkspace {
+                        reference: WorkspaceReferenceArg::Id(id),
+                        skip_animation: false,
+                    }),
+                    None => send_action(Action::FocusWorkspace {
+                        reference: WorkspaceReferenceArg::Index(1),
+                        skip_animation: false,
+                    }),
+                }
                 if let Some(fid) = *focused_clone.borrow() {
                     send_action(Action::FocusWindow { id: fid });
                 }
 
                 records_clone.borrow_mut().clear();
                 *focused_clone.borrow_mut() = None;
+                workspace_clone.set(None);
                 hide_bus_clone.set(false);
                 // timendate_clone.remove(&show);
             }
